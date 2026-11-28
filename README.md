@@ -7,7 +7,13 @@ This repository is the **core**: the shared code, the `material-boot` command, t
 
 ## Install
 
-Download `material-boot-<version>.tar.gz` from the [latest release](https://github.com/LucaCraft89/material-boot-core/releases/latest), unpack it and run:
+The quick way (downloads the latest release, verifies its checksum, starts the installer; more on [the website](https://lucacraft89.github.io/material-boot-core/)):
+
+```sh
+curl -fsSL https://lucacraft89.github.io/material-boot-core/install.sh | bash
+```
+
+Or by hand: download `material-boot-<version>.tar.gz` from the [latest release](https://github.com/LucaCraft89/material-boot-core/releases/latest), unpack it and run:
 
 ```sh
 sudo ./install.sh

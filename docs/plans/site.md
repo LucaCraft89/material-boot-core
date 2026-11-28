@@ -24,3 +24,6 @@ One page, Material 3 Expressive in forest green: tonal palette tokens (generated
 
 ## Before it goes live
 Release 1.2.0 must exist (the script installs the latest release). Pages must be enabled for the repository (Settings → Pages → GitHub Actions), which I cannot do from here.
+
+## State
+Built: `site/install.sh` (tested against a local server, shellcheck-clean), `site/` page (Chrome-checked at phone and desktop width, light and dark), `.github/workflows/pages.yml`, `tests/test_site.py`. Not live until release 1.2.0 exists and Pages is enabled (Settings -> Pages -> Source: GitHub Actions).

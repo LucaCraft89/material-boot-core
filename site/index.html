@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Material Boot</title>
+<meta name="description" content="A Material 3 theme for your GRUB boot menu and Plymouth boot splash, with one look and an editor in your browser. Install with one command.">
+<meta name="theme-color" content="#0B3D2E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%2389FED3' d='M32 2l7 6 9-2 4 9 9 4-2 9 6 7-6 7 2 9-9 4-4 9-9-2-7 6-7-6-9 2-4-9-9-4 2-9-6-7 6-7-2-9 9-4 4-9 9 2z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/GoogleSansFlex.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#install">Skip to the install command</a>
+<header class="top">
+  <a class="brand" href="#top" aria-label="Material Boot"><span class="mark" aria-hidden="true"></span>Material Boot</a>
+  <nav aria-label="Sections">
+    <a href="#install">Install</a><a href="#see">See it</a><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a>
+  </nav>
+  <button class="icon" id="theme" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+  <a class="gh" href="https://github.com/LucaCraft89/material-boot-core"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg><span>GitHub</span></a>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="blobs" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+  <div class="hero-text">
+    <p class="eyebrow">GRUB menu · Plymouth splash · one look</p>
+    <h1>Make your boot <em>beautiful</em>.</h1>
+    <p class="lead">A Material 3 theme for the screens you see before your desktop. One style, one palette, one editor in your browser, installed with one command.</p>
+    <div class="cta"><a class="btn filled" href="#install">Install it</a><a class="btn tonal" href="https://github.com/LucaCraft89/material-boot-core">View on GitHub</a></div>
+  </div>
+  <div class="hero-art" aria-hidden="true">
+    <div class="screen"><img src="img/menu-rail.webp" alt="" width="1280" height="720" fetchpriority="high"></div>
+    <div class="cookie k1"></div><div class="cookie k2"></div>
+  </div>
+</section>
+
+<section id="install" class="band reveal">
+  <h2>Install in one line</h2>
+  <p class="sub">Downloads the latest release, checks its checksum, and starts the installer. It asks before it changes anything.</p>
+  <div class="tabs" role="tablist" aria-label="Install variants">
+    <button role="tab" aria-selected="true" aria-controls="p-quick" id="t-quick">Install</button>
+    <button role="tab" aria-selected="false" aria-controls="p-splash" id="t-splash" tabindex="-1">With the boot splash</button>
+    <button role="tab" aria-selected="false" aria-controls="p-update" id="t-update" tabindex="-1">Update or remove</button>
+    <button role="tab" aria-selected="false" aria-controls="p-manual" id="t-manual" tabindex="-1">By hand</button>
+  </div>
+  <div class="panel" role="tabpanel" id="p-quick" aria-labelledby="t-quick">
+    <div class="cmd"><code><span class="p">$</span> curl -fsSL https://lucacraft89.github.io/material-boot-core/install.sh | bash</code><button class="copy" type="button">Copy</button></div>
+    <p class="note">On a terminal it shows a screen: pick the parts, the look (with a preview), a few questions. Needs <b>curl</b> (or wget), <b>tar</b> and <b>python 3.9+</b>; it installs what else it needs and asks for <b>sudo</b> itself.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-splash" aria-labelledby="t-splash" hidden>
+    <div class="cmd"><code><span class="p">$</span> curl -fsSL https://lucacraft89.github.io/material-boot-core/install.sh | bash -s -- --with plymouth</code><button class="copy" type="button">Copy</button></div>
+    <p class="note">Everything after <code>-s --</code> goes to the installer: <code>--with plymouth</code> adds the boot splash, <code>--style list --scheme light</code> picks the look, <code>--yes</code> asks nothing, <code>--help</code> lists every option.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-update" aria-labelledby="t-update" hidden>
+    <div class="cmd"><code><span class="p">$</span> sudo material-boot core install</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd"><code><span class="p">$</span> sudo material-boot core install --uninstall</code><button class="copy" type="button">Copy</button></div>
+    <p class="note">The first updates what is installed (or run the one-liner again). The second removes the parts and puts your original GRUB files back; your settings in <code>/etc</code> stay.</p>
+  </div>
+  <div class="panel" role="tabpanel" id="p-manual" aria-labelledby="t-manual" hidden>
+    <p class="note first">Piping a script to a shell means trusting this page and GitHub. If you would rather look first: download <b>material-boot-&lt;version&gt;.tar.gz</b> and its <b>.sha256</b> from the <a href="https://github.com/LucaCraft89/material-boot-core/releases/latest">latest release</a>, then:</p>
+    <div class="cmd"><code><span class="p">$</span> sha256sum -c material-boot-*.tar.gz.sha256 &amp;&amp; tar xzf material-boot-*.tar.gz &amp;&amp; cd material-boot-*/</code><button class="copy" type="button">Copy</button></div>
+    <div class="cmd"><code><span class="p">$</span> sudo ./install.sh</code><button class="copy" type="button">Copy</button></div>
+    <p class="note">The script this page serves is <a href="install.sh">install.sh</a>: about fifty lines, nothing hidden. Packages for Fedora, Debian/Ubuntu and Arch are built in CI as well.</p>
+  </div>
+</section>
+
+<section id="see" class="reveal">
+  <h2>See it</h2>
+  <p class="sub">Real screenshots from the test suite: GRUB drawn in a virtual machine, the editor in a real browser.</p>
+  <div class="chips" role="tablist" aria-label="Screenshots">
+    <button class="chip on" data-g="menu" role="tab" aria-selected="true">Boot menu</button>
+    <button class="chip" data-g="splash" role="tab" aria-selected="false">Boot splash</button>
+    <button class="chip" data-g="editor" role="tab" aria-selected="false">The editor</button>
+  </div>
+  <div class="gallery" data-g="menu">
+    <figure><img loading="lazy" src="img/menu-rail.webp" width="1280" height="720" alt="The rail style: a full-screen menu with a rail of entries"><figcaption>Rail</figcaption></figure>
+    <figure><img loading="lazy" src="img/menu-list.webp" width="1280" height="720" alt="The list style"><figcaption>List</figcaption></figure>
+    <figure><img loading="lazy" src="img/menu-clean.webp" width="1280" height="720" alt="The clean style in light colours"><figcaption>Clean, light</figcaption></figure>
+    <figure><img loading="lazy" src="img/menu-split.webp" width="1280" height="720" alt="The split style with one seed colour"><figcaption>Split, one colour</figcaption></figure>
+    <figure><img loading="lazy" src="img/menu-light.webp" width="1280" height="720" alt="Light colours on an Arch Linux menu"><figcaption>Light</figcaption></figure>
+  </div>
+  <div class="gallery" data-g="splash" hidden>
+    <figure class="wide"><img loading="lazy" src="img/splash-rail.gif" width="1280" height="720" alt="The animated boot splash with a wavy progress bar"><figcaption>The boot splash, animated, with the wavy bar</figcaption></figure>
+  </div>
+  <div class="gallery" data-g="editor" hidden>
+    <figure><img loading="lazy" src="img/editor-entries.webp" width="1280" height="720" alt="The editor: entries with a live preview"><figcaption>Entries, names, colours, icons</figcaption></figure>
+    <figure><img loading="lazy" src="img/editor-colours.webp" width="1280" height="720" alt="The editor: colours"><figcaption>One colour for everything, or one each</figcaption></figure>
+    <figure><img loading="lazy" src="img/editor-splash.webp" width="1280" height="720" alt="The editor: boot splash page"><figcaption>The boot splash page</figcaption></figure>
+    <figure><img loading="lazy" src="img/editor-dark.webp" width="1280" height="720" alt="The editor in dark mode"><figcaption>Dark mode</figcaption></figure>
+  </div>
+</section>
+
+<section id="features" class="reveal">
+  <h2>What you get</h2>
+  <div class="grid">
+    <article class="card c1"><h3>Four layouts</h3><p>Rail, clean, list and split: a full-screen Material 3 menu in the style you like, drawn for your screen's exact resolution.</p></article>
+    <article class="card c2"><h3>Your colours</h3><p>One seed colour for everything, or a palette per entry. 32 presets, or any <code>#RRGGBB</code>; light or dark.</p></article>
+    <article class="card c3"><h3>Every entry yours</h3><p>Rename, recolour, re-icon, hide and reorder entries. Windows 10 and 11 are told apart; icons for hundreds of distributions.</p></article>
+    <article class="card c4"><h3>A boot splash to match</h3><p>An animated Plymouth splash with a wavy progress bar and the same colours, so the boot looks like one thing.</p></article>
+    <article class="card c5"><h3>An editor in your browser</h3><p><code>material-boot ui</code> opens a live preview of all of it. Nothing is written until you press Apply; it never runs as root.</p></article>
+    <article class="card c6"><h3>Ventoy sticks too</h3><p>Theme a Ventoy USB stick, and rename or recolour single ISOs.</p></article>
+  </div>
+</section>
+
+<section id="how" class="reveal band">
+  <h2>How the install works</h2>
+  <ol class="steps">
+    <li><b>One screen.</b> Choose the parts and the look, with a preview. On a machine that is set up already it asks only: keep my look, or edit it?</li>
+    <li><b>Only what changes.</b> A part that is current is skipped; one progress view with a live clock, so nothing looks stuck. Everything is logged.</li>
+    <li><b>Safety nets.</b> GRUB files are backed up first; every rewrite of <code>grub.cfg</code> is validated and rolled back if it is wrong; if the theme is missing at boot GRUB shows its plain menu.</li>
+    <li><b>Then the editor.</b> <code>material-boot ui</code> for everything else, <code>material-boot help</code> for the terminal.</li>
+  </ol>
+</section>
+
+<section id="faq" class="reveal">
+  <h2>Questions</h2>
+  <details><summary>Is it safe?</summary><p>It backs up what it touches and validates what it writes, and it can be removed with one command. It has been tested in containers on Fedora, Debian, Ubuntu, Arch and openSUSE and in virtual machines; it has not been tested on every machine, so know how to boot a live USB. Read the <a href="https://github.com/LucaCraft89/material-boot-core/blob/main/README.md">README</a> and the script before you run it.</p></details>
+  <details><summary>Which systems does it support?</summary><p>Fedora, Debian, Ubuntu, Arch and openSUSE (and derivatives) with GRUB. Immutable systems (Silverblue and friends) are not supported by the editor yet.</p></details>
+  <details><summary>How do I change the look later?</summary><p>Run <code>material-boot ui</code> (or open <em>Material Boot</em> in your applications menu), or use <code>material-boot core colour | conf | presets | overrides</code> in a terminal.</p></details>
+  <details><summary>How do I update or remove it?</summary><p>Run the one-liner again, or <code>sudo material-boot core install</code>. Remove with <code>sudo material-boot core install --uninstall</code>; your original GRUB files are restored.</p></details>
+  <details><summary>Does the installer send anything anywhere?</summary><p>No. It downloads the release from GitHub and nothing else; the editor listens on your own computer only.</p></details>
+  <details><summary>I used the old <code>material-grub</code> command.</summary><p>It was replaced by <code>material-boot grub …</code> in 1.2.0. The installer lists what it removes, backs it up first and keeps your settings.</p></details>
+</section>
+</main>
+
+<footer>
+  <p><span class="mark" aria-hidden="true"></span> Material Boot · MIT · <a href="https://github.com/LucaCraft89/material-boot-core">material-boot-core</a> · <a href="https://github.com/LucaCraft89/material-grub">material-grub</a> · <a href="https://github.com/LucaCraft89/material-plymouth">material-plymouth</a></p>
+  <p class="small">Font: Google Sans Flex, SIL OFL. Not affiliated with Google or the GRUB and Plymouth projects.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
