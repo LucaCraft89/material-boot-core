@@ -1,5 +1,5 @@
 import { api } from "/api.js";
-import { h, icon, toast, hint, flip, WavyProgress } from "/ui.js";
+import { h, icon, toast, hint, flip, WavyProgress, SplashIndicator } from "/ui.js";
 
 // ---------------------------------------------------------------- state
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -700,7 +700,7 @@ function vPlymouth(v) {
           seg([["full", "Full"], ["calm", "Calm"], ["off", "Still"]], c.PLYMOUTH_MOTION, (x) => { set("PLYMOUTH_MOTION", x); render(); })),
       ) : null,
     ),
-    card("Preview", h("p", { class: "muted" }, "Drawn by the boot splash's own code from the settings on screen, so it follows every change before you apply. The real splash is animated."),
+    card("Preview", h("p", { class: "muted" }, "Drawn by the boot splash's own code from the settings on screen, so it follows every change before you apply. The loading indicator moves here too, drawn from the same numbers; the background shapes and the cookie turn only in the real splash."),
       h("div", { class: "grid cols3", style: { marginTop: "12px" } }, ...PLY_SCREENS.map(([id, label]) =>
         h("figure", { class: "ply-shot" }, h("div", { class: "frame loading" }, h("img", { id: "ply-" + id, alt: `Preview: ${label}` })), h("figcaption", { class: "small muted" }, label))))),
     card("Changes to the boot configuration",
@@ -729,8 +729,15 @@ async function drawPly() {
     const n = (plyN[id] = (plyN[id] || 0) + 1);
     img.parentNode.classList.add("loading");
     try {
-      const url = await api.plymouthPreview({ draft: S.draft, screen: id, size: "1280x720" });
-      if (n !== plyN[id] || !document.body.contains(img)) { URL.revokeObjectURL(url); continue; }
+      let url, spec = null;
+      if (id === "boot") { // the still has no indicator: the page draws it, moving, from the numbers the splash's own code gives
+        const r = await api.plymouthPreviewMoving({ draft: S.draft, screen: id, size: "1280x720" });
+        url = "data:image/png;base64," + r.png;
+        spec = r.indicator;
+      } else url = await api.plymouthPreview({ draft: S.draft, screen: id, size: "1280x720" });
+      if (n !== plyN[id] || !document.body.contains(img)) { if (!spec) URL.revokeObjectURL(url); continue; }
+      img.parentNode.querySelector(".ply-ind")?.remove();
+      if (spec) img.parentNode.append(new SplashIndicator(spec).canvas);
       img.onload = () => img.parentNode.classList.remove("loading");
       img.src = url;
     } catch (e) {

@@ -1,3 +1,5 @@
+import { dots, frameAt } from "./indicator.js";
+
 // Small UI toolkit: hyperscript, icons, toasts, hints, ripple, the wavy progress bar, FLIP reordering. No dependencies.
 
 export function h(tag, props, ...kids) {
@@ -182,5 +184,39 @@ export class WavyProgress {
     this.dot.setAttribute("cy", 0);
     this.dot.style.opacity = this.value != null && this.shown > 0.985 ? 0 : 1;
     this.raf = requestAnimationFrame(this.tick);
+  }
+}
+
+// The boot splash's loading indicator drawn over a still made without it (the preview of the Boot splash page). `spec` is what the Plymouth part gives: its
+// geometry numbers, colours and behaviour, so the wave, gap, stop dot and ring are the part's own. It loops 0 to 100 % (or sweeps) and stops when it leaves the page.
+export class SplashIndicator {
+  constructor(spec) {
+    this.spec = spec;
+    this.canvas = h("canvas", { class: "ply-ind", width: spec.W, height: spec.H, "aria-hidden": "true" });
+    this.ctx = this.canvas.getContext("2d");
+    this.t0 = performance.now();
+    this.tick = this.tick.bind(this);
+    this.reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.draw(this.reduce ? (spec.mode === "progress" ? 3 : 1) : 0);
+    if (!this.reduce) requestAnimationFrame(this.tick);
+  }
+  draw(t) {
+    const g = this.spec, c = this.ctx, f = frameAt(g, t);
+    const d = dots(g, f.s0, f.len, f.scale, f.phase);
+    c.clearRect(0, 0, g.W, g.H);
+    const dot = ([x, y], color) => {
+      c.fillStyle = color;
+      c.beginPath();
+      c.roundRect(x - g.stroke / 2, y - g.stroke / 2, g.stroke, g.stroke, g.stroke / 2);
+      c.fill();
+    };
+    for (const p of d.track) dot(p, g.track);
+    for (const p of d.wave) dot(p, g.wave);
+    if (d.stop) dot(d.stop, g.wave);
+  }
+  tick(now) {
+    if (!this.canvas.isConnected) return; // left the page: stop
+    this.draw((now - this.t0) / 1000);
+    requestAnimationFrame(this.tick);
   }
 }

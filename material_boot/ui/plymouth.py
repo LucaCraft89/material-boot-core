@@ -37,8 +37,9 @@ def os_release():
     return ""
 
 
-def still(draft, screen, size, icon_dirs=(), timeout=90):
-    """PNG bytes of `screen` for the draft `{conf, overrides}` (already validated). Raises RuntimeError with a readable message when the part cannot draw it."""
+def still(draft, screen, size, icon_dirs=(), timeout=90, spec_out=None):
+    """PNG bytes of `screen` for the draft `{conf, overrides}` (already validated). With a dict as `spec_out` the picture is drawn WITHOUT the loading indicator and the dict
+    is filled with the indicator's numbers (the browser draws it moving over the picture). Raises RuntimeError with a readable message when the part cannot draw it."""
     if screen not in SCREENS:
         raise ValueError("unknown screen " + str(screen))
     w, h = parse_size(size)
@@ -72,6 +73,8 @@ def still(draft, screen, size, icon_dirs=(), timeout=90):
             "--root",
             str(root),
         ]
+        if spec_out is not None:
+            cmd += ["--no-indicator", "--geometry", str(Path(td) / "geometry.json")]
         env = {
             **os.environ,
             "MATERIAL_OVERRIDES": str(root / "etc/material-grub/overrides.json"),
@@ -95,4 +98,9 @@ def still(draft, screen, size, icon_dirs=(), timeout=90):
             raise RuntimeError(
                 "the Plymouth part could not draw the preview: " + (tail or f"exit status {r.returncode}")
             )
+        if spec_out is not None:
+            try:
+                spec_out.update(json.loads((Path(td) / "geometry.json").read_text()))
+            except (OSError, ValueError):
+                raise RuntimeError("the Plymouth part did not give the indicator's numbers") from None
         return out.read_bytes()

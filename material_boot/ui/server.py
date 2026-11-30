@@ -719,7 +719,7 @@ def api_ventoy_apply(h, q, g):
 
 
 def api_plymouth_preview(h, q, g):
-    """A still of the Plymouth boot splash for the unsaved draft: {draft, screen: boot|password|shutdown, size: "1280x720"}. 404 when the part is not installed."""
+    """A still of the Plymouth boot splash for the unsaved draft: {draft, screen: boot|password|shutdown, size: "1280x720", moving?: true}. With moving (boot only) the answer is JSON {png: base64, indicator: {numbers}}: the picture has no indicator, the page draws it. 404 when the part is not installed."""
     if not mgstate.plymouth_info()["installed"]:
         return h.fail(404, "the Plymouth part is not installed")
     req = h.json_body()
@@ -731,11 +731,14 @@ def api_plymouth_preview(h, q, g):
         return h.fail(400, "unknown screen")
     try:
         mgplymouth.parse_size(size)
-        png = mgplymouth.still(draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging))
+        spec = {} if (req.get("moving") is True and screen == "boot") else None
+        png = mgplymouth.still(draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging), spec_out=spec)
     except ValueError as e:
         return h.fail(400, str(e))
     except RuntimeError as e:
         return h.fail(500, str(e))
+    if spec is not None:  # the still without the indicator and the numbers to draw it moving
+        return h.send(200, {"png": base64.b64encode(png).decode("ascii"), "indicator": spec})
     return h.send(200, png, "image/png")
 
 

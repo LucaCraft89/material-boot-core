@@ -123,6 +123,9 @@ def main():
         "def main(argv, core):\n"
         "    if argv[0] != 'preview':\n        return 2\n"
         "    w, h = (int(v) for v in argv[argv.index('--size') + 1].split('x'))\n"
+        "    if '--geometry' in argv:\n"
+        "        import json\n"
+        "        open(argv[argv.index('--geometry') + 1], 'w').write(json.dumps({'ring': 1, 'rx': w/2, 'ry': h/2, 'ra': 100, 'rb': 100, 'rc': 100, 'L': 628.3, 'lam': 31.4, 'amp': 6, 'stroke': 10, 'gap': 16, 'step': 5, 'tstep': 10, 'bx': 0, 'by': 0, 'mode': 'progress', 'every': 1, 'wave': '#6750a4', 'track': '#e8def8', 'W': w, 'H': h, 'speed': 1.1, 'period': 2.4}))\n"
         "    Image.new('RGB', (w, h), (30, 60, 90)).save(argv[2])\n"
         "    return 0\n"
     )
@@ -286,6 +289,13 @@ def main():
         page.get_by_role("button", name="Calm", exact=True).click()
         page.wait_for_function(shots_ready, timeout=30000)
         check(page.locator(".chip.dirty").count() == 1, "changing the motion did not mark unsaved changes")
+        # the boot preview's indicator moves: drawn in the browser over a still, so two moments differ; only the boot picture has one
+        check(page.locator(".ply-shot canvas.ply-ind").count() == 1, "the boot preview has no moving indicator over it")
+        snap = "() => document.querySelector('.ply-shot canvas.ply-ind').toDataURL()"
+        a = page.evaluate(snap)
+        page.wait_for_timeout(700)
+        check(page.evaluate(snap) != a, "the boot preview's indicator does not move")
+        check(any(c != "A" for c in a[40:400]) and len(a) > 1500, "the boot preview's indicator draws nothing")
         shot(page, "08b-boot-splash-light")
 
         # --- apply: a slow fake apply so the progress dialog can be captured

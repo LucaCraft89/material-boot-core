@@ -94,6 +94,9 @@ class Server(unittest.TestCase):
             "    size = argv[argv.index('--size') + 1]\n"
             "    root = Path(argv[argv.index('--root') + 1])\n"
             "    w, h = (int(v) for v in size.split('x'))\n"
+            "    if '--geometry' in argv:\n"
+            "        import json\n"
+            "        Path(argv[argv.index('--geometry') + 1]).write_text(json.dumps({'ring': 1, 'L': 100.0, 'noind': '--no-indicator' in argv}))\n"
             "    im = Image.new('RGB', (w, h), (30, 40, 50))\n"
             "    info = PngImagePlugin.PngInfo()\n"
             "    info.add_text('conf', (root / 'etc/material-grub.conf').read_text())\n"
@@ -346,6 +349,21 @@ class Server(unittest.TestCase):
         self.assertIn("PLYMOUTH_BAR=progress", im.text["conf"], "the draft, not the saved settings, reaches the part")
         self.assertIn("STYLE=split", im.text["conf"])
         self.assertEqual(im.text["screen"], "password")
+
+    def test_plymouth_preview_moving_gives_a_still_without_the_indicator_and_its_numbers(self):
+        import base64
+
+        draft = {"conf": {}, "overrides": {}}
+        body = {"draft": draft, "screen": "boot", "size": "640x360", "moving": True}
+        st, d, _ = self.req("POST", "/api/plymouth/preview", body)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(d["indicator"], {"ring": 1, "L": 100.0, "noind": True}, "the part was asked for no indicator and for its numbers")
+        from PIL import Image
+
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(d["png"]))).size, (640, 360))
+        # the other screens have no indicator: they stay a plain picture
+        st, png, r = self.req("POST", "/api/plymouth/preview", dict(body, screen="shutdown"), raw=True)
+        self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"))
 
     def test_plymouth_preview_validates_everything(self):
         ok = {"conf": {}, "overrides": {}}

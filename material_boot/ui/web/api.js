@@ -29,6 +29,7 @@ export const api = {
   ventoyApply: (path, draft, res) => call("POST", "/api/ventoy/apply", { path, draft, res }),
   apply: (draft, plymouth_cmdline) => call("POST", "/api/apply", { draft, plymouth_cmdline: plymouth_cmdline === true }),
   plymouthPreview: async (body) => URL.createObjectURL(await (await call("POST", "/api/plymouth/preview", body, true)).blob()),
+  plymouthPreviewMoving: (body) => call("POST", "/api/plymouth/preview", { ...body, moving: true }), // {png: base64, indicator: numbers}
   plymouthRun: (action, cmdline) => call("POST", "/api/plymouth/run", { action, cmdline: cmdline === true }),
   checkUpdate: () => call("POST", "/api/update/check", {}),
   runUpdate: () => call("POST", "/api/update/run", {}),
