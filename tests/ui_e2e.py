@@ -336,6 +336,18 @@ def main():
         vname.fill("Work laptop ISO")
         vname.press("Tab")
         shot(page, "13-ventoy-light")
+        # a choice shows at once (it used to show on the next page update), and the screen size is a choice of the page, Automatic first
+        page.get_by_role("button", name="Full screen", exact=True).click()
+        expect(page.get_by_role("button", name="Full screen", exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_role("button", name="List", exact=True)).to_have_attribute("aria-pressed", "false")
+        size = page.get_by_label("Screen size of the theme")
+        expect(size).to_have_value("auto")
+        size.select_option("1920x1080")
+        expect(size).to_have_value("1920x1080")
+        expect(page.get_by_text("unsaved changes", exact=True)).to_be_visible()
+        size.select_option("auto")
+        page.get_by_role("button", name="List", exact=True).click()
+        expect(page.get_by_role("button", name="List", exact=True)).to_have_attribute("aria-pressed", "true")
         os.environ["FAKE_APPLY_SLEEP"] = "0"
         if os.environ.get("MATERIAL_GRUB_PKG"):  # drawing the stick needs GRUB's built package (res/, scenes/)
             page.get_by_role("button", name="Write to the stick", exact=True).click()

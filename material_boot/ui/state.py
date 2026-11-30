@@ -36,6 +36,7 @@ CONF_KEYS = (
     "TIMEOUT",
     "PLYMOUTH",
     "PLYMOUTH_BAR",
+    "PLYMOUTH_INDICATOR",
     "PLYMOUTH_MOTION",
 )  # what the GUI may change (SCHEME is baked at build time). The three Plymouth keys are the plugin's; without the plugin the GUI shows no page for them.
 

@@ -668,8 +668,8 @@ def api_ventoy_apply(h, q, g):
     allowed = ("STYLE", "COOKIE", "LOGO", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")
     if not isinstance(conf, dict) or any(k not in allowed or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
         return h.fail(400, "the options are not valid")
-    res = str(req.get("res", "1920x1080"))
-    if not re.fullmatch(r"\d{3,5}x\d{3,5}(,\d{3,5}x\d{3,5})*", res):
+    res = str(req.get("res", "auto"))  # auto: the common sizes and this screen's, the display decides at boot; basic: one plain theme for any screen
+    if res not in ("auto", "basic") and not re.fullmatch(r"\d{3,5}x\d{3,5}(,\d{3,5}x\d{3,5})*", res):
         return h.fail(400, "bad resolution")
 
     def run(emit):

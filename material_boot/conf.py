@@ -1,7 +1,7 @@
 """The settings file shared by every part: /etc/material-grub.conf (`KEY=value` lines, `#` comments; $MATERIAL_CONF moves it). stdlib only.
 
 Moved verbatim from material-grub's mgrub.py (release/0.8.0, 588f909); tests/test_provenance.py checks that. The theme's keys (STYLE, SCHEME, COOKIE, LOGO, ...)
-and the parts' keys (PLYMOUTH, PLYMOUTH_BAR, PLYMOUTH_MOTION) live in the same file on purpose: the look is shared by every part. A part's manifest names
+and the parts' keys (PLYMOUTH, PLYMOUTH_BAR, PLYMOUTH_INDICATOR, PLYMOUTH_MOTION) live in the same file on purpose: the look is shared by every part. A part's manifest names
 the keys it owns (docs/plugins.md); the defaults and the allowed values are still here, in one place, until a part can bring its own.
 """
 
@@ -21,6 +21,7 @@ CONF_DEFAULTS = {
     # the optional Plymouth part (material-plymouth) reads these; they do nothing while it is not installed
     "PLYMOUTH": "on",
     "PLYMOUTH_BAR": "indeterminate",
+    "PLYMOUTH_INDICATOR": "ring",
     "PLYMOUTH_MOTION": "full",
 }
 
@@ -29,6 +30,7 @@ CONF_CHOICES = {
     "SCHEME": ("dark", "light"),
     "MODE": ("dynamic", "snapshot"),
     "PLYMOUTH_BAR": ("indeterminate", "progress"),
+    "PLYMOUTH_INDICATOR": ("ring", "bar"),
     "PLYMOUTH_MOTION": ("full", "calm", "off"),
 }
 

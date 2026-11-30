@@ -16,7 +16,7 @@ reported (`doctor`, `help`) and the rest keeps working. The contract, in prose, 
       "entry": "/usr/share/material-plymouth/bin/mgplugin.py",   # absolute path of a Python file that defines main(argv, core) -> int
       "commands": {"apply": "render the theme and rebuild the initramfs", "status": "what is installed"},
       "menu": [["Apply the Plymouth theme", "Render it and rebuild the initramfs", ["plymouth", "apply"]]],
-      "conf": ["PLYMOUTH", "PLYMOUTH_BAR", "PLYMOUTH_MOTION"],   # the keys of /etc/material-grub.conf this part owns
+      "conf": ["PLYMOUTH", "PLYMOUTH_BAR", "PLYMOUTH_INDICATOR", "PLYMOUTH_MOTION"],   # the keys of /etc/material-grub.conf this part owns
       "install": {"default": false, "needs": ["grub"], "package": "material-plymouth", "layouts": ["normal"],
                   "options": [{"name": "no-cmdline", "takes": "flag", "summary": "never edit the kernel command line"}]},  # for the installer
       "hooks": ["detect", "install", "uninstall", "migrate", "verify", "doctor"]   # the optional hook_<name>(ctx) functions the entry file defines

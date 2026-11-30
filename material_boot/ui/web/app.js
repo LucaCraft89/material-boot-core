@@ -445,15 +445,18 @@ function vColours(v) {
 }
 
 // ---------------------------------------------------------------- Ventoy
-const VT = { sticks: null, path: "", data: null, draft: null, base: "", sel: null, busy: false };
-const vtDirty = () => VT.draft && JSON.stringify(VT.draft) !== VT.base;
+const VT = { sticks: null, path: "", data: null, draft: null, base: "", sel: null, busy: false, res: "auto" };
+const vtSnap = () => JSON.stringify([VT.draft, VT.res]);
+const vtDirty = () => VT.draft && vtSnap() !== VT.base;
 async function vtLoad(path) {
   try {
     VT.data = await api.ventoyState(path);
     VT.path = path;
     VT.draft = { conf: clone(VT.data.conf), overrides: clone(VT.data.overrides) };
-    VT.base = JSON.stringify(VT.draft);
     VT.sel = VT.data.files[0]?.path || null;
+    const sizes = VT.data.installed || [];
+    VT.res = sizes.length === 1 && VT.data.resolutions.includes(sizes[0]) ? sizes[0] : "auto"; // what is on the stick, else the automatic choice
+    VT.base = vtSnap();
   } catch (e) { VT.data = null; toast(e.message); }
   render();
 }
@@ -478,7 +481,7 @@ function vVentoy(v) {
   );
   if (!VT.data) return;
   const d = VT.draft, c = d.conf;
-  const set = (k, val) => { c[k] = val; vtTouch(); };
+  const set = (k, val) => { c[k] = val; render(); }; // every choice shows at once: the segments and toggles are drawn from the draft
   v.append(
     card("Look on the stick",
       h("p", { class: "muted small mono" }, VT.data.path + (VT.data.installed.length ? " · themed for " + VT.data.installed.join(", ") : " · not themed yet")),
@@ -491,9 +494,16 @@ function vVentoy(v) {
         toggle("Raw file name", c.RAW_NAME === "on", (x) => set("RAW_NAME", x ? "on" : "off"), "In the full-screen picker: the real file name in a pill under the title."),
       ),
       h("hr"),
+      h("div", { class: "field" }, h("label", {}, "Screen size", hint("Automatic writes a theme for the common sizes (720p, 1080p, 1440p, 4K) and for this computer's screen; Ventoy starts in the display's own mode and uses the theme that fits, so one stick looks right on every screen it boots on. It takes about 40 MB. Pick one size to write only that theme (smaller, but a different screen is then scaled by Ventoy), or Basic for a plain list that fits any screen.")),
+        h("select", { id: "vt-res", style: { width: "auto" }, "aria-label": "Screen size of the theme", onChange: (ev) => { VT.res = ev.target.value; render(); } },
+          h("option", { value: "auto", ...(VT.res === "auto" ? { selected: "" } : {}) }, "Automatic (recommended): the display decides"),
+          ...VT.data.resolutions.map((r) => h("option", { value: r, ...(VT.res === r ? { selected: "" } : {}) }, r + " only")),
+          h("option", { value: "basic", ...(VT.res === "basic" ? { selected: "" } : {}) }, "Basic: a plain list for any screen")),
+        VT.res === "auto" ? h("p", { class: "muted small" }, "A theme for 1280x720, 1920x1080, 2560x1440 and 3840x2160 and for this computer's own size; Ventoy picks the fitting one when it boots.") : null),
+      h("hr"),
       h("div", { class: "field" }, h("label", {}, "Colours", hint("One colour for the whole stick, or every distro in its own brand colour.")),
-        seg([["multi", "A colour per distro"], ["single", "One colour"]], d.overrides.seed.mode, (x) => { d.overrides.seed.mode = x; vtTouch(); render(); }),
-        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; vtTouch(); render(); }) : null),
+        seg([["multi", "A colour per distro"], ["single", "One colour"]], d.overrides.seed.mode, (x) => { d.overrides.seed.mode = x; render(); }),
+        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }) : null),
     ),
     card("Your images (" + VT.data.files.length + ")",
       VT.data.files.length ? h("div", { class: "entries" }, ...VT.data.files.map((f) => {
@@ -509,11 +519,8 @@ function vVentoy(v) {
   if (f) v.append(vtEditor(f));
   v.append(h("div", { class: "row" },
     h("button", { class: "btn", disabled: !vtDirty() && !!VT.data.installed.length, onClick: vtApply }, icon("apply"), "Write to the stick"),
-    h("select", { id: "vt-res", style: { width: "auto" }, "aria-label": "Screen resolution of the theme" }, ...VT.data.resolutions.map((r) => h("option", { value: r, ...(r === (VT.data.installed[0] || "1920x1080") ? { selected: "" } : {}) }, r))),
-    hint("The resolution Ventoy starts in. Pick your screen's, or the nearest."),
     vtDirty() ? h("span", { class: "chip dirty" }, "unsaved changes") : null));
 }
-const vtTouch = () => {};
 const vtRule = (f) => VT.draft.overrides.entries.find((r) => r.match.title === f.name) || VT.draft.overrides.entries.find((r) => r.match.key === f.key) || null;
 function vtEditor(f) {
   const r = vtRule(f) || {};
@@ -530,7 +537,7 @@ function vtEditor(f) {
   );
 }
 function vtApply() {
-  const res = document.getElementById("vt-res")?.value || "1920x1080";
+  const res = VT.res || "auto";
   runJob("Writing the theme to the stick", () => api.ventoyApply(VT.path, VT.draft, res), async () => { await vtLoad(VT.path); });
 }
 
@@ -685,9 +692,11 @@ function vPlymouth(v) {
       h("p", { class: "muted" }, `Plymouth ${ply.version} draws this same look while the system starts, when it asks for the disk password and while it shuts down. The style, the colours and the entries are the ones of the other pages.`),
       toggle("Show the Material boot splash", on, (x) => { set("PLYMOUTH", x ? "on" : "off"); render(); }, "Off takes the splash out the next time you press Apply (your distro's own splash comes back)."),
       on ? h("div", { class: "grid cols2", style: { marginTop: "14px" } },
-        field("Loading bar", "The wavy bar under the title. Endless: a wave that keeps travelling. Fills as it boots: grows with the real boot progress.",
+        field("Loading indicator", "A wavy ring round the logo, or a straight wavy bar under the scene (the bar is used where there is no logo to go round).",
+          seg([["ring", "Ring"], ["bar", "Bar"]], c.PLYMOUTH_INDICATOR, (x) => { set("PLYMOUTH_INDICATOR", x); render(); })),
+        field("Loading behaviour", "Endless: a wave that keeps travelling. Fills as it boots: grows with the real boot progress.",
           seg([["indeterminate", "Endless wave"], ["progress", "Fills as it boots"]], c.PLYMOUTH_BAR, (x) => { set("PLYMOUTH_BAR", x); render(); })),
-        field("Motion", "How much moves. Full: the shapes, the cookie and the card. Calm: fewer things, less work for the CPU. Still: nothing but the bar.",
+        field("Motion", "How much moves. Full: the shapes, the cookie and the card. Calm: fewer things, less work for the CPU. Still: nothing but the indicator.",
           seg([["full", "Full"], ["calm", "Calm"], ["off", "Still"]], c.PLYMOUTH_MOTION, (x) => { set("PLYMOUTH_MOTION", x); render(); })),
       ) : null,
     ),

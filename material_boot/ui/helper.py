@@ -50,6 +50,7 @@ CONF_KEYS = (
     "TIMEOUT",
     "PLYMOUTH",
     "PLYMOUTH_BAR",
+    "PLYMOUTH_INDICATOR",
     "PLYMOUTH_MOTION",
 )
 t0 = time.time()
