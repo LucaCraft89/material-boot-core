@@ -1,4 +1,5 @@
-import { dots, frameAt, pointAt, ramp, samplePath, stopShows, trackRuns } from "./indicator.js";
+import { dots, frameAt, WavyProgress } from "./indicator.js";
+export { WavyProgress };
 
 // Small UI toolkit: hyperscript, icons, toasts, hints, ripple, the wavy progress bar, FLIP reordering. No dependencies.
 
@@ -118,91 +119,6 @@ export function flip(container, mutate) {
     const dy = a.top - b.top;
     if (!dy) continue;
     c.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 520, easing: "cubic-bezier(.2,0,0,1)" });
-  }
-}
-
-// Material 3 Expressive wavy progress indicator, a bar or a ring (the same shape as the boot splash's, numbers from indicator.js): the finished part is a travelling
-// sine wave, then a gap, then the track for the rest only (a bar ends with a stop dot), the wave flat at 0 and at 100 %.
-// value 0..1 (determinate) or null (indeterminate: a wave of changing length sweeps along or turns round).
-export class WavyProgress {
-  // width: the bar's length; or {ring: true, size} for a ring that fits a box of `size` px (round the icon of a part while it applies)
-  constructor(width = 560, opt = {}) {
-    const ring = typeof width === "object" ? !!width.ring : !!opt.ring;
-    const size = typeof width === "object" ? width.size || 56 : opt.size || 56;
-    const stroke = ring ? Math.max(3, size / 14) : 6;
-    this.ring = ring;
-    this.value = null;
-    this.shown = 0;
-    this.ns = "http://www.w3.org/2000/svg";
-    this.svg = document.createElementNS(this.ns, "svg");
-    this.svg.setAttribute("class", ring ? "wavy ring" : "wavy");
-    this.svg.setAttribute("role", "progressbar");
-    if (ring) {
-      const r = size / 2 - stroke * 1.6, amp = stroke * 0.55;
-      this.pad = stroke * 1.6;
-      this.g = { ring: 1, rx: 0, ry: 0, ra: r, rb: r, rc: r, L: 0, stroke, amp, gap: stroke * 1.4, step: 2, tstep: 2, bx: 0, by: 0 };
-      this.g.L = 2 * Math.PI * r;
-      const waves = Math.max(3, Math.round(this.g.L / (stroke * 4.2)));
-      this.g.lam = this.g.L / waves;
-      const v = size / 2 + 2;
-      this.svg.setAttribute("viewBox", `${-v} ${-v} ${2 * v} ${2 * v}`);
-      this.svg.setAttribute("width", size);
-      this.svg.setAttribute("height", size);
-    } else {
-      this.W = width;
-      this.g = { ring: 0, L: width - stroke, stroke, amp: 7, lam: 44, gap: 8 + stroke, step: 3, tstep: 3, bx: 0, by: -stroke / 2 };
-      this.svg.setAttribute("viewBox", `0 -14 ${this.W} 28`);
-      this.svg.setAttribute("preserveAspectRatio", "none");
-    }
-    this.track = this.mk("var(--c-secondary-container)", stroke);
-    this.wave = this.mk("var(--c-primary)", stroke);
-    this.dot = document.createElementNS(this.ns, "circle");
-    this.dot.setAttribute("r", stroke / 2);
-    this.dot.setAttribute("fill", "var(--c-primary)");
-    this.svg.append(this.dot);
-    this.raf = null;
-    this.t0 = performance.now();
-    this.tick = this.tick.bind(this);
-    this.raf = requestAnimationFrame(this.tick);
-  }
-  mk(color, w) {
-    const p = document.createElementNS(this.ns, "path");
-    p.setAttribute("fill", "none");
-    p.setAttribute("stroke", color);
-    p.setAttribute("stroke-width", w);
-    p.setAttribute("stroke-linecap", "round");
-    p.setAttribute("stroke-linejoin", "round");
-    this.svg.append(p);
-    return p;
-  }
-  set(v) {
-    this.value = v;
-    this.svg.setAttribute("aria-valuenow", v == null ? "" : Math.round(v * 100));
-  }
-  stop() { cancelAnimationFrame(this.raf); }
-  // the numbers of one frame: where the wave starts, how long it is, how tall (0..1) and its phase
-  frame(t, reduce) {
-    const g = this.g, phase = reduce ? 0 : t * 5.2;
-    if (this.value == null) {
-      const u = (t % 2.4) / 2.4;
-      if (g.ring) return { s0: u * g.L, len: (0.18 + 0.42 * (0.5 + 0.5 * Math.sin(u * 2 * Math.PI - 1.2))) * g.L, scale: 1, phase };
-      const s0 = Math.max(0, u * 1.38 - 0.38) * g.L;
-      return { s0, len: Math.min(1, u * 1.38) * g.L - s0, scale: 1, phase };
-    }
-    this.shown += (this.value - this.shown) * 0.12; // ease toward the target
-    return { s0: 0, len: this.shown * g.L, scale: ramp(this.shown), phase };
-  }
-  tick(now) {
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const g = this.g, f = this.frame((now - this.t0) / 1000, reduce);
-    const wv = (l) => g.amp * f.scale * Math.sin((2 * Math.PI * l) / g.lam - f.phase);
-    const d = (pts) => pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(2)).join("");
-    this.wave.setAttribute("d", f.len > 0.5 ? d(samplePath(g, f.s0, f.s0 + f.len, 2, wv)) : "M0 0");
-    this.track.setAttribute("d", trackRuns(g, f.s0, f.len).map(([a, b]) => d(samplePath(g, a, b, 4))).join("") || "M0 0");
-    const showStop = stopShows(g, f.s0, f.len);
-    if (showStop) { const [x, y] = pointAt(g, g.L); this.dot.setAttribute("cx", x); this.dot.setAttribute("cy", y); }
-    this.dot.style.opacity = showStop ? 1 : 0;
-    this.raf = requestAnimationFrame(this.tick);
   }
 }
 

@@ -199,5 +199,28 @@ class Lint(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
 
 
+
+
+class SiteIndicators(unittest.TestCase):
+    """The ring and bar on the page are the editor's own code: the page serves a copy of web/indicator.js, which must not drift."""
+
+    def test_the_page_uses_the_same_indicator_code_as_the_editor(self):
+        self.assertEqual(
+            (ROOT / "site/indicator.js").read_text(),
+            (ROOT / "material_boot/ui/web/indicator.js").read_text(),
+            "copy material_boot/ui/web/indicator.js to site/indicator.js",
+        )
+
+    def test_the_page_draws_a_ring_and_a_bar_in_the_hero_and_in_how_it_works(self):
+        html = (ROOT / "site/index.html").read_text()
+        hero, how = html.split('<section id="install"')[0], html.split('<section id="how"')[1]
+        self.assertIn('data-ind="ring"', hero)
+        self.assertIn('data-ind="bar"', hero)
+        self.assertIn('data-ind="ring"', how)
+        self.assertIn('data-ind="bar"', how)
+        self.assertIn('<script type="module" src="indicators.js">', html)
+        self.assertIn("./indicator.js", (ROOT / "site/indicators.js").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

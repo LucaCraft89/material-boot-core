@@ -34,6 +34,10 @@
   <div class="hero-art" aria-hidden="true">
     <div class="screen"><img src="img/menu-rail.webp" alt="" width="1280" height="720" fetchpriority="high"></div>
     <div class="cookie k1"></div><div class="cookie k2"></div>
+    <div class="ind-card" aria-hidden="true">
+      <span class="ind ring" data-ind="ring" data-size="84" data-fill="1"><i class="mini-cookie"></i></span>
+      <span class="ind" data-ind="bar" data-width="180" data-fill="1"></span>
+    </div>
   </div>
 </section>
 
@@ -109,9 +113,9 @@
   <h2>How the install works</h2>
   <ol class="steps">
     <li><b>One screen.</b> Choose the parts and the look, with a preview. On a machine that is set up already it asks only: keep my look, or edit it?</li>
-    <li><b>Only what changes.</b> A part that is current is skipped; one progress view with a live clock, so nothing looks stuck. Everything is logged.</li>
+    <li><b>Only what changes.</b> A part that is current is skipped; one progress view with a live clock, so nothing looks stuck. Everything is logged.<span class="ind step-ind" data-ind="bar" data-width="260" data-fill="1" aria-hidden="true"></span></li>
     <li><b>Safety nets.</b> GRUB files are backed up first; every rewrite of <code>grub.cfg</code> is validated and rolled back if it is wrong; if the theme is missing at boot GRUB shows its plain menu.</li>
-    <li><b>Then the editor.</b> <code>material-boot ui</code> for everything else, <code>material-boot help</code> for the terminal.</li>
+    <li><b>Then the editor.</b> <code>material-boot ui</code> for everything else, <code>material-boot help</code> for the terminal. While it applies, each part gets a ring round its icon.<span class="ind step-ind" data-ind="ring" data-size="56" aria-hidden="true"><i class="mini-cookie"></i></span></li>
   </ol>
 </section>
 
@@ -130,6 +134,7 @@
   <p><span class="mark" aria-hidden="true"></span> Material Boot · MIT · <a href="https://github.com/LucaCraft89/material-boot-core">material-boot-core</a> · <a href="https://github.com/LucaCraft89/material-grub">material-grub</a> · <a href="https://github.com/LucaCraft89/material-plymouth">material-plymouth</a></p>
   <p class="small">Font: Google Sans Flex, SIL OFL. Not affiliated with Google or the GRUB and Plymouth projects.</p>
 </footer>
+<script type="module" src="indicators.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

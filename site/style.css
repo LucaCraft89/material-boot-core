@@ -120,3 +120,17 @@ footer { text-align: center; color: var(--c-on-surface-variant); padding-bottom:
 @keyframes shine { to { background-position: -200% 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.96) translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } .reveal { opacity: 1; transform: none; } }
+
+/* the splash's loading indicators (indicator.js, the same code as the editor) */
+.ind { position: relative; display: inline-grid; place-items: center; }
+.ind svg.wavy:not(.ring) { width: 100%; height: 28px; margin: 0; }
+.ind svg.wavy.ring { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; }
+.mini-cookie { width: 38%; aspect-ratio: 1; background: var(--c-tertiary); border-radius: 46% 54% 52% 48% / 52% 46% 54% 48%; animation: morph 9s ease-in-out infinite alternate; }
+.ind-card { position: absolute; right: -10px; bottom: -34px; display: flex; align-items: center; gap: 14px; padding: 12px 18px; background: var(--c-surface-container-high); border-radius: var(--r-xl); box-shadow: 0 18px 40px -16px color-mix(in srgb, var(--c-primary) 50%, black); }
+.ind-card .ind[data-ind=ring] { width: 84px; height: 84px; }
+.ind-card .ind[data-ind=bar] { width: 180px; }
+.step-ind { display: grid; place-items: center; justify-content: start; margin-top: 8px; }
+.step-ind[data-ind=bar] { place-items: stretch; }
+.step-ind[data-ind=bar] { width: min(100%, 260px); }
+.step-ind[data-ind=ring] { width: 56px; height: 56px; }
+@media (max-width: 600px) { .ind-card { right: 0; left: 0; bottom: -60px; justify-content: center; } .ind-card .ind[data-ind=bar] { width: 120px; } }
