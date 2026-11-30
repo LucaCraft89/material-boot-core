@@ -384,6 +384,15 @@ def main():
         size.select_option("auto")
         page.get_by_role("button", name="List", exact=True).click()
         expect(page.get_by_role("button", name="List", exact=True)).to_have_attribute("aria-pressed", "true")
+        if os.environ.get("MATERIAL_GRUB_PKG"):  # the preview and the apply need GRUB's built package (res/, scenes/)
+            ready = "() => { const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0; }"
+            page.wait_for_function(ready, timeout=60000)
+            before = page.evaluate("document.getElementById('vt-pv').src")
+            page.locator(".card:has(h2:text-is('Your own logo')) input[type=file]").set_input_files(str(SHOTS.parent / "e2e-logo.png"))
+            page.wait_for_selector("img.own-logo:visible", timeout=15000)
+            page.wait_for_function(f"() => {{ const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0 && i.src !== '{before}'; }}", timeout=60000)
+            shot(page, "13b-ventoy-preview-own-logo-light")
+            page.get_by_role("button", name="Use the firmware's logo").click()
         os.environ["FAKE_APPLY_SLEEP"] = "0"
         if os.environ.get("MATERIAL_GRUB_PKG"):  # drawing the stick needs GRUB's built package (res/, scenes/)
             page.get_by_role("button", name="Write to the stick", exact=True).click()

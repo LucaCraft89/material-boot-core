@@ -643,7 +643,8 @@ def api_ventoy_state(h, q, g):
         200,
         {
             "path": str(stick),
-            "conf": {k: conf[k] for k in ("STYLE", "COOKIE", "LOGO", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")},
+            "conf": {k: conf[k] for k in VENTOY_CONF},
+            "own_logo": (stick / cmd_ventoy.LOGOFILE).is_file(),
             "overrides": ov,
             "problems": problems,
             "files": files,
@@ -702,6 +703,117 @@ def api_ventoy_icon_get(h, q, g):
     return h.send(200, out.getvalue(), "image/png")
 
 
+VENTOY_CONF = ("STYLE", "COOKIE", "LOGO", "LOGO_FILE", "LOGO_STYLE", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")
+
+
+def api_ventoy_logo(h, q, g):
+    """A logo of your own for the stick's cookie: decoded and encoded again (see material_boot.logo) and written to the stick, like the icons."""
+    stick = ventoy_path(q.get("path", [""])[0])
+    import cmd_ventoy
+
+    try:
+        png = mglogo.sanitize(h.body())
+    except mglogo.LogoError as e:
+        return h.fail(400, str(e))
+    (stick / cmd_ventoy.LOGOFILE).write_bytes(png)
+    return h.send(200, {"ok": True})
+
+
+def api_ventoy_logo_get(h, q, g):
+    stick = ventoy_path(q.get("path", [""])[0])
+    import cmd_ventoy
+
+    f = stick / cmd_ventoy.LOGOFILE
+    style = q.get("style", ["silhouette"])[0]
+    if style not in ("silhouette", "colour"):
+        return h.fail(400, "unknown style")
+    if not f.is_file():
+        return h.fail(404, "no logo of your own on this stick")
+    im = mglogo.render(f, 120, style)
+    if im is None:
+        return h.fail(415, "that picture shows nothing")
+    import io
+
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return h.send(200, out.getvalue(), "image/png")
+
+
+def api_ventoy_preview(h, q, g):
+    """The Ventoy scene of one image as the theme would draw it with the unsaved draft: {path, draft: {conf, overrides}, file}. The real Ventoy tool draws it into a
+    scratch folder (a stick with only that one image, in snapshot mode) and the cookie's logo is put on it where the theme puts it. Ventoy draws the list of images itself."""
+    grub_only()
+    import cmd_ventoy
+    import mgrub
+
+    req = h.json_body()
+    stick = ventoy_path(req.get("path", ""))
+    draft, errs = mgstate.check_draft({"conf": {}, "overrides": (req.get("draft") or {}).get("overrides", {})})
+    if errs:
+        return h.fail(400, "; ".join(errs))
+    conf = (req.get("draft") or {}).get("conf", {})
+    if not isinstance(conf, dict) or any(k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
+        return h.fail(400, "the options are not valid")
+    rel = req.get("file", "") or "ISO/Fedora-Workstation-44.iso"  # no image on the stick yet: a sample name shows the look
+    if req.get("file") and rel not in cmd_ventoy.scan(stick):
+        return h.fail(400, "that image is not on the stick")
+    gpkg = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")  # the GRUB package the tool draws from (where it installs, else the environment's)
+    avail = sorted(p.name for p in (gpkg / "res").iterdir()) if (gpkg / "res").is_dir() else []
+    if not avail:
+        return h.fail(500, "the theme package has no sizes to draw")
+    res = "1920x1080" if "1920x1080" in avail else avail[0]
+    scale = min(1.0, max(0.25, float(req.get("scale", 0.6))))
+    import io
+    import shutil
+    import tempfile
+
+    from PIL import Image
+
+    with tempfile.TemporaryDirectory(prefix="mg-ventoy-preview-") as td:
+        sc = Path(td)
+        (sc / "ventoy").mkdir()
+        (sc / rel).parent.mkdir(parents=True, exist_ok=True)
+        (sc / rel).write_bytes(b"")
+        mgrub.write_conf(sc / "ventoy/material-grub.conf", {**{k: str(v) for k, v in conf.items() if k != "MODE"}, "MODE": "snapshot"})
+        mgoverrides.save(draft["overrides"], sc / cmd_ventoy.OVERRIDES)
+        for what in (cmd_ventoy.ICONS, cmd_ventoy.LOGOFILE):
+            src = stick / what
+            if src.is_dir():
+                shutil.copytree(src, sc / what)
+            elif src.is_file():
+                shutil.copy(src, sc / what)
+        r = subprocess.run(
+            [sys.executable, str(mgpaths.use_grub_modules() / "material-grub-ventoy"), str(sc), "--res", res]
+            + (["--pkg", os.environ["MATERIAL_GRUB_PKG"]] if os.environ.get("MATERIAL_GRUB_PKG") else []),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=120,
+            env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)},
+        )
+        theme = sc / cmd_ventoy.THEMES / ("material_" + res)
+        uid = mgrub.uid("ventoy", rel)
+        key = cmd_ventoy.key_of(Path(rel).name, mgrub.load_rules(PKG))
+        scene = next(  # the image's own scene (a rule of yours or the list style), else its distro's (the full-screen style draws one per distro)
+            (theme / "icons" / f"{c}.png" for c in ("mgu_" + uid[3:], uid, "mg_" + key) if (theme / "icons" / f"{c}.png").is_file()), None
+        )
+        if r.returncode != 0 or scene is None:
+            tail = " ".join((r.stdout + r.stderr).split())[-300:]
+            return h.fail(500, "the Ventoy tool could not draw the preview: " + (tail or "no scene was made"))
+        im = Image.open(scene).convert("RGBA")
+        logo = theme / "machine-logo.png"
+        text = (theme / "theme.txt").read_text() if (theme / "theme.txt").is_file() else ""
+        m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+).*?width = (\d+).*?height = (\d+)", text, re.S)
+        if m and logo.is_file():  # the cookie's logo is a picture GRUB draws over the scene
+            lg = Image.open(logo).convert("RGBA")
+            im.alpha_composite(lg, (im.width // 2 + int(m[1]), im.height // 2 + int(m[2])))
+        if scale < 1.0:
+            im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+        out = io.BytesIO()
+        im.convert("RGB").save(out, "PNG")
+    return h.send(200, out.getvalue(), "image/png")
+
+
 def api_ventoy_apply(h, q, g):
     grub_only()
     import cmd_ventoy
@@ -713,9 +825,10 @@ def api_ventoy_apply(h, q, g):
     if errs:
         return h.fail(400, "; ".join(errs))
     conf = (req.get("draft") or {}).get("conf", {})
-    allowed = ("STYLE", "COOKIE", "LOGO", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")
-    if not isinstance(conf, dict) or any(k not in allowed or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
+    if not isinstance(conf, dict) or any(k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
         return h.fail(400, "the options are not valid")
+    if conf.get("LOGO_FILE") and not (stick / cmd_ventoy.LOGOFILE).is_file():
+        return h.fail(400, "the settings name a logo of your own, but none is on the stick: choose a picture first")
     res = str(req.get("res", "auto"))  # auto: the common sizes and this screen's, the display decides at boot; basic: one plain theme for any screen
     if res not in ("auto", "basic") and not re.fullmatch(r"\d{3,5}x\d{3,5}(,\d{3,5}x\d{3,5})*", res):
         return h.fail(400, "bad resolution")
@@ -934,6 +1047,9 @@ ROUTES = {
     ("GET", "/api/ventoy/sticks"): api_ventoy_sticks,
     ("GET", "/api/ventoy/state"): api_ventoy_state,
     ("POST", "/api/ventoy/icon"): api_ventoy_icon,
+    ("POST", "/api/ventoy/logo"): api_ventoy_logo,
+    ("GET", "/api/ventoy/logo"): api_ventoy_logo_get,
+    ("POST", "/api/ventoy/preview"): api_ventoy_preview,
     ("GET", "/api/ventoy/icon"): api_ventoy_icon_get,
     ("POST", "/api/ventoy/apply"): api_ventoy_apply,
     ("POST", "/api/preview"): api_preview,

@@ -231,15 +231,15 @@ const STYLES = [
 // A logo of your own for the cookie: the boot menu, the boot splash and every preview use it instead of the firmware's. Uploaded here (PNG, JPEG or WebP; the
 // program decodes it and draws it again, it never keeps the file as sent) and written by Apply.
 const OWN_LOGO = "/var/lib/material-boot/logo.png";
-function ownLogoCard(c, set) {
+function ownLogoCard(c, set, io = { thumb: (st) => api.logoThumb(st), upload: (f) => api.uploadLogo(f) }) {
   const on = c.LOGO_FILE === OWN_LOGO;
   const thumb = h("img", { class: "own-logo", alt: "Your logo", hidden: !on });
-  if (on) api.logoThumb(c.LOGO_STYLE || "silhouette").then((u) => { if (u) { thumb.src = u; thumb.hidden = false; } else thumb.hidden = true; });
+  if (on) io.thumb(c.LOGO_STYLE || "silhouette").then((u) => { if (u) { thumb.src = u; thumb.hidden = false; } else thumb.hidden = true; });
   const pick = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, onChange: async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
     if (!f) return;
-    try { await api.uploadLogo(f); c.LOGO_FILE = OWN_LOGO; c.LOGO = "on"; c.COOKIE = "on"; touch(); render(); }
+    try { await io.upload(f); c.LOGO_FILE = OWN_LOGO; c.LOGO = "on"; c.COOKIE = "on"; touch(); render(); }
     catch (err) { toast("That logo cannot be used: " + err.message); }
   } });
   return card("Your own logo",
@@ -509,6 +509,7 @@ function vVentoy(v) {
   const d = VT.draft, c = d.conf;
   const set = (k, val) => { c[k] = val; render(); }; // every choice shows at once: the segments and toggles are drawn from the draft
   v.append(
+    vtPreviewCard(),
     card("Look on the stick",
       h("p", { class: "muted small mono" }, VT.data.path + (VT.data.installed.length ? " · themed for " + VT.data.installed.join(", ") : " · not themed yet")),
       h("div", { class: "grid cols2" },
@@ -531,6 +532,7 @@ function vVentoy(v) {
         seg([["multi", "A colour per distro"], ["single", "One colour"]], d.overrides.seed.mode, (x) => { d.overrides.seed.mode = x; render(); }),
         d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }) : null),
     ),
+    ownLogoCard(c, set, { thumb: (st) => api.ventoyLogoThumb(VT.path, st), upload: (f) => api.ventoyLogo(VT.path, f) }),
     card("Your images (" + VT.data.files.length + ")",
       VT.data.files.length ? h("div", { class: "entries" }, ...VT.data.files.map((f) => {
         const r = vtRule(f);
@@ -543,9 +545,36 @@ function vVentoy(v) {
   );
   const f = VT.data.files.find((x) => x.path === VT.sel);
   if (f) v.append(vtEditor(f));
+  vtSchedulePreview();
   v.append(h("div", { class: "row" },
     h("button", { class: "btn", disabled: !vtDirty() && !!VT.data.installed.length, onClick: vtApply }, icon("apply"), "Write to the stick"),
     vtDirty() ? h("span", { class: "chip dirty" }, "unsaved changes") : null));
+}
+// The stick's preview: the real Ventoy tool draws the scene of the selected image from the unsaved draft (Ventoy draws the list of images itself, over it).
+function vtPreviewCard() {
+  const f = VT.data.files.find((x) => x.path === VT.sel);
+  return card("Preview",
+    h("p", { class: "muted small" }, f ? `The screen shown for ${f.name}, drawn from the settings on this page before anything is written. Ventoy draws the list of images itself.` : "A sample screen (no image on the stick yet), drawn from the settings on this page. Ventoy draws the list of images itself."),
+    h("div", { class: "frame loading", id: "vt-frame", style: { marginTop: "10px" } }, h("img", { id: "vt-pv", alt: "Preview of the Ventoy screen" })));
+}
+let vtTimer = null, vtKey = "", vtN = 0;
+function vtSchedulePreview() {
+  clearTimeout(vtTimer);
+  vtTimer = setTimeout(async () => {
+    const img = document.getElementById("vt-pv");
+    if (!img || !VT.draft) return;
+    const key = JSON.stringify([VT.draft, VT.sel, VT.path]);
+    if (key === vtKey && img.src) { img.parentNode.classList.remove("loading"); return; } // nothing changed since the last picture
+    const n = ++vtN;
+    img.parentNode.classList.add("loading");
+    try {
+      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, scale: 0.6 });
+      if (n !== vtN || !document.body.contains(img)) { URL.revokeObjectURL(url); return; }
+      vtKey = key;
+      img.onload = () => img.parentNode.classList.remove("loading");
+      img.src = url;
+    } catch (e) { if (n === vtN) { img.parentNode.classList.remove("loading"); toast("Preview failed: " + e.message); } }
+  }, 250);
 }
 const vtRule = (f) => VT.draft.overrides.entries.find((r) => r.match.title === f.name) || VT.draft.overrides.entries.find((r) => r.match.key === f.key) || null;
 function vtEditor(f) {

@@ -556,6 +556,66 @@ class Server(unittest.TestCase):
         (d / "ISO/Fedora-Workstation-44.iso").write_bytes(b"")
         return d
 
+    def stick_png(self, color=(200, 20, 20, 255)):
+        return self.png(color)
+
+    @needs_grub
+    def test_a_logo_of_your_own_on_the_stick_is_checked_stored_and_applied_only_with_a_file(self):
+        from material_boot import conf as mgconf
+
+        d = self.stick()
+        q = f"?path={d}"
+        self.assertEqual(self.req("GET", "/api/ventoy/logo" + q)[0], 404)
+        for bad in (b"<svg><script/></svg>", b"", b"junk"):
+            self.assertEqual(self.req("POST", "/api/ventoy/logo" + q, bad, headers={"Content-Type": "application/octet-stream"})[0], 400)
+        self.assertFalse((d / "ventoy/material-grub-logo.png").exists())
+        st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}, "res": "basic"})
+        self.assertEqual(st, 400, "a logo of your own is named but none is on the stick")
+        self.assertEqual(self.req("POST", "/api/ventoy/logo" + q, self.stick_png(), headers={"Content-Type": "image/png"})[0], 200)
+        from PIL import Image
+
+        self.assertEqual(Image.open(d / "ventoy/material-grub-logo.png").format, "PNG", "stored as a fresh PNG")
+        self.assertEqual(self.req("GET", "/api/ventoy/logo" + q + "&style=colour", raw=True)[0], 200)
+        st, s, _ = self.req("GET", "/api/ventoy/state" + q)
+        self.assertEqual((s["own_logo"], s["conf"]["LOGO_FILE"], s["conf"]["LOGO_STYLE"]), (True, "", "silhouette"))
+
+    @needs_grub
+    def test_the_ventoy_preview_draws_the_image_with_the_unsaved_draft(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy preview")
+        from PIL import Image
+
+        from material_boot import conf as mgconf
+
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            d = self.stick()
+            q = f"?path={d}"
+            files = self.req("GET", "/api/ventoy/state" + q)[1]["files"]
+            rel = files[0]["path"]
+
+            def shot(conf, **kw):
+                st, png, r = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "draft": {"conf": conf, "overrides": kw.get("ov", {})}}, raw=True)
+                self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"), png[:200])
+                return Image.open(io.BytesIO(png))
+
+            a = shot({"STYLE": "list"})
+            self.assertEqual(a.size, (1152, 648))
+            self.assertNotEqual(a.tobytes(), shot({"STYLE": "full"}).tobytes(), "the style of the draft is drawn")
+            ov = {"entries": [{"match": {"title": files[0]["name"]}, "name": "My Fedora"}]}
+            self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}, ov=ov).tobytes(), "a name in the draft is drawn")
+            # the cookie's logo: the Ventoy one, then a red one of your own in full colour
+            spot = (round(1152 / 2 + 750 * 0.6 + 60 * 0.6), round(648 / 2 - 460 * 0.6 + 60 * 0.6))
+            self.req("POST", "/api/ventoy/logo" + q, self.stick_png((220, 30, 30, 255)), headers={"Content-Type": "image/png"})
+            mine = shot({"STYLE": "list", "LOGO_FILE": mgconf.LOGO_PATH, "LOGO_STYLE": "colour"})
+            r, g_, b = mine.getpixel(spot)[:3]
+            self.assertTrue(r > 150 and b < 90, f"the logo of your own is in the cookie, got {(r, g_, b)}")
+            self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": "ISO/nope.iso", "draft": {"conf": {}, "overrides": {}}})[0], 400)
+            self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "draft": {"conf": {"LOGO_FILE": "/etc/x"}, "overrides": {}}})[0], 400)
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+
     def test_ventoy_state_rejects_non_sticks(self):
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=/etc")[0], 400)
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=relative")[0], 400)
