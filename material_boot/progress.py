@@ -21,6 +21,24 @@ SPIN_UTF8 = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 SPIN_ASCII = "|/-\\"
 
 
+def wave_text(fraction, width=22, phase=0.0, utf8=True):
+    """The splash's indicator as text, for a step that reports how far it is (0..1): the wave for the finished part (flat at 0 and at 100 %, as in M3 Expressive),
+    a gap, then the track for the rest only. `phase` makes the wave travel."""
+    import math
+
+    f = min(1.0, max(0.0, float(fraction)))
+    n = round(f * width)
+    amp = min(1.0, f * 12.5) * min(1.0, (1 - f) * 12.5)
+    blocks, track, flat = ("▁▂▃▄▅▆▇", "─", "▄") if utf8 else ("_.-~'", "-", "-")
+    mid = len(blocks) // 2
+    wave = "".join(
+        blocks[mid + round(mid * amp * math.sin(2 * math.pi * i / 7 - phase))] if amp > 0.05 else flat for i in range(n)
+    )
+    rest = width - n
+    gap = " " if 0 < n < width and rest > 1 else ""
+    return wave + gap + track * (rest - len(gap))
+
+
 def human(seconds):
     s = int(seconds)
     return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s} s" if s >= 2 else f"{seconds:.1f} s"
@@ -89,6 +107,8 @@ class View:
             self.end(ev.get("ok", True), text or None)
         elif kind == "detail":
             self.detail(text)
+        elif kind == "progress":
+            self.fraction(ev.get("fraction"))
         elif kind in ("info", "ok", "warn", "error"):
             self.line(kind, text)
         # other kinds (existing_install, done ...) belong to the installer's own JSON stream: not drawn here
@@ -98,6 +118,7 @@ class View:
             self.end()
             self._log("step", text)
             self.cur = (text, self.clock())
+            self.cur_fraction = None
             if self.verbosity < LEVEL_NORMAL:
                 return
             if self.live:
@@ -121,6 +142,21 @@ class View:
                 mark = self.mark_ok if ok else self.mark_bad
                 self._live_shown_clear()
                 self._line(f"  {mark} {label} ({human(took)})")
+
+    def fraction(self, value):
+        """The running step reports how far it is (0..1): the live line shows a wave and the percent. Nothing on a pipe (the log keeps it)."""
+        try:
+            value = min(1.0, max(0.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        with self.lock:
+            self._log("progress", f"{round(value * 100)} %")
+            if self.cur:
+                self.cur_fraction = value
+                if self.live and self.verbosity >= LEVEL_NORMAL:
+                    self._draw_live()
+
+    cur_fraction = None
 
     def detail(self, text):
         self._log("detail", text)
@@ -165,7 +201,11 @@ class View:
         frames = SPIN_UTF8 if self.utf8 else SPIN_ASCII
         self.spin = (self.spin + 1) % len(frames)
         clock = f" {human(took)}" if took >= LIVE_AFTER else ""
-        self.raw(f"\r\x1b[K  {frames[self.spin]} {text} ...{clock}")
+        if self.cur_fraction is not None:  # a step that knows how far it is: a wave instead of the dots
+            wave = wave_text(self.cur_fraction, phase=self.spin * 0.7, utf8=self.utf8)
+            self.raw(f"\r\x1b[K  {frames[self.spin]} {text} {wave} {round(self.cur_fraction * 100)} %{clock}")
+        else:
+            self.raw(f"\r\x1b[K  {frames[self.spin]} {text} ...{clock}")
         self._live_shown = True
 
     def tick(self):

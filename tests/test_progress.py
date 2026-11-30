@@ -149,6 +149,39 @@ class Live(unittest.TestCase):
         )  # nothing else was printed as a line: the live line was the only trace of the running step
         v.close()
 
+    def test_a_step_that_reports_a_fraction_shows_a_wave_and_the_percent(self):
+        v, out, raw, log, clock = view(tty=True, live=True)
+        v.begin("Drawing the theme")
+        v.handle({"event": "progress", "fraction": 0.4})
+        self.assertRegex(raw[-1], r"Drawing the theme [▁▂▃▄▅▆▇]+ ─+ 40 %")
+        v.handle({"event": "progress", "fraction": "junk"})  # ignored
+        v.handle({"event": "progress"})
+        self.assertIn("40 %", raw[-1])
+        v.end()
+        v.begin("next")
+        self.assertIn("next ...", raw[-1], "a new step starts without a wave")
+        self.assertIn("40 %", log.getvalue())
+        v.close()
+        v, out, raw, _l, _c = view()  # a pipe: the step is two lines, the fraction is only in the log
+        v.begin("x")
+        v.handle({"event": "progress", "fraction": 0.5})
+        v.end()
+        self.assertEqual(len(out), 2)
+
+    def test_the_wave_is_flat_at_both_ends_has_a_gap_and_the_track_only_after_it(self):
+        w = progress.wave_text
+        self.assertEqual(w(0, 20), "─" * 20, "nothing done: only the track")
+        self.assertEqual(w(1, 20), "▄" * 20, "all done: a flat line")
+        mid = w(0.5, 20, 0.3)
+        self.assertEqual(len(mid), 20)
+        head, tail = mid[:10], mid[10:]
+        self.assertGreater(len(set(head)), 2, "the wave in the middle is a wave")
+        self.assertEqual(tail, " " + "─" * 9, "a gap, then the track")
+        self.assertTrue(set(w(0.5, 20, 0.3, utf8=False)) <= set("_.-~' "), "ASCII only without UTF-8")
+        for f in (0.001, 0.999):
+            self.assertEqual(len(w(f, 20)), 20)
+        self.assertEqual(set(w(0.99, 20)[:-2]) <= {"▄"}, True, "nearly done: flat again")
+
     def test_a_question_is_not_overwritten_by_the_live_line(self):
         v, out, raw, _l, clock = view(tty=True, live=True)
         v.begin("Applying the theme")
