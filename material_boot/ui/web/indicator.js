@@ -66,3 +66,21 @@ export function frameAt(g, t, fill = 5.5, rest = 1.2) {
   }
   return { s0, len, scale, phase, amp };
 }
+
+// The track as stretches along the line (parameter ranges; a ring's may run past L: pointAt wraps), and whether the stop dot shows. Same rules as dots().
+export function trackRuns(g, s0, length) {
+  if (g.ring) { const a = s0 + length + g.gap, b = s0 + g.L - g.gap; return b > a ? [[a, b]] : []; }
+  const out = [];
+  if (s0 - g.gap > 0) out.push([0, s0 - g.gap]);
+  if (s0 + length + g.gap < g.L) out.push([s0 + length + g.gap, g.L]);
+  return out;
+}
+export const stopShows = (g, s0, length) => !g.ring && s0 + length + g.gap < g.L;
+
+// points along [a, b] every `step`, for a smooth SVG line; `wave` pushes each out by the wave
+export function samplePath(g, a, b, step, wave) {
+  const pts = [];
+  for (let l = a; l < b; l += step) pts.push(pointAt(g, l, wave ? wave(l) : 0));
+  pts.push(pointAt(g, b, wave ? wave(b) : 0));
+  return pts;
+}

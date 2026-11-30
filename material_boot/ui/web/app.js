@@ -1,5 +1,5 @@
 import { api } from "/api.js";
-import { h, icon, toast, hint, flip, WavyProgress, SplashIndicator } from "/ui.js";
+import { h, icon, toast, hint, flip, WavyProgress, SplashIndicator, partBadge } from "/ui.js";
 
 // ---------------------------------------------------------------- state
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -631,13 +631,23 @@ function runJob(title, start, after) {
   const wp = new WavyProgress(560);
   wp.set(null);
   const stepEl = h("div", { class: "steps" }, "Starting...");
+  // the parts this job touches, each with a ring that runs round its icon while its step is on
+  const badges = {};
+  const both = /your changes/i.test(title), only = /boot splash/i.test(title);
+  if (both && S.srv.grub?.installed !== false) badges.grub = partBadge("entries", "Boot menu");
+  if ((both || only) && S.srv.plymouth?.installed) badges.plymouth = partBadge("plymouth", "Boot splash");
+  const partsEl = Object.keys(badges).length ? h("div", { class: "parts" }, ...Object.values(badges).map((b) => b.el)) : null;
+  const setPart = (msg) => {
+    const k = /plymouth|initramfs|boot splash/i.test(msg) ? "plymouth" : /grub/i.test(msg) ? "grub" : null;
+    for (const [n, b] of Object.entries(badges)) { if (n === k) b.state("run"); else if (b.el.dataset.state === "run") b.state("done"); }
+  };
   const logEl = h("div", { class: "logbox", hidden: true, "aria-live": "off" });
   const closeBtn = h("button", { class: "btn", disabled: true, onClick: () => dlg.close() }, "Close");
   const verbose = h("input", { type: "checkbox", onChange: (e) => { logEl.hidden = !e.target.checked; } });
   const sheet = h("div", { class: "sheet" },
     h("h2", { id: "job-title" }, title),
     h("p", { class: "muted small" }, "Your password or fingerprint may be asked by the system. Do not close this window."),
-    wp.svg, stepEl,
+    wp.svg, partsEl, stepEl,
     h("div", { class: "row between", style: { marginTop: "14px" } }, h("label", { class: "switch" }, verbose, h("span", { class: "track" }), h("span", {}, "Verbose log")), closeBtn),
     logEl,
   );
@@ -649,12 +659,13 @@ function runJob(title, start, after) {
     S.log.push(ev);
     logEl.append(logLine(ev));
     logEl.scrollTop = logEl.scrollHeight;
-    if (ev.event === "step") { stepEl.textContent = `Step ${ev.n} of ${ev.total}: ${ev.msg}`; wp.set(Math.max(0.04, (ev.n - 1) / ev.total)); }
+    if (ev.event === "step") { setPart(ev.msg || ""); stepEl.textContent = `Step ${ev.n} of ${ev.total}: ${ev.msg}`; wp.set(Math.max(0.04, (ev.n - 1) / ev.total)); }
     else if (ev.event === "progress" && ev.percent != null) wp.set(ev.percent / 100);
     else if (ev.event === "ok") { stepEl.textContent = ev.msg; lastOk = ev.msg; }
     else if (ev.event === "error") { stepEl.textContent = ev.msg; stepEl.style.color = "var(--c-error)"; }
     else if (ev.event === "done") {
       wp.set(ev.ok ? 1 : null);
+      for (const b of Object.values(badges)) b.state(ev.ok ? (b.el.dataset.state === "wait" ? "wait" : "done") : b.el.dataset.state === "run" ? "fail" : b.el.dataset.state);
       if (!ev.ok) { wp.stop(); wp.svg.style.opacity = ".35"; verbose.checked = true; logEl.hidden = false; }
       else stepEl.textContent = lastOk || "All done.";
       closeBtn.disabled = false;
@@ -663,7 +674,7 @@ function runJob(title, start, after) {
     }
   };
   start().then((r) => api.events(r.job, onEvent)).catch((e) => { onEvent({ event: "error", msg: e.message }); onEvent({ event: "done", ok: false, rc: 1 }); });
-  dlg.addEventListener("close", () => wp.stop(), { once: true });
+  dlg.addEventListener("close", () => { wp.stop(); for (const b of Object.values(badges)) b.stop(); }, { once: true });
 }
 
 // ---------------------------------------------------------------- Live preview

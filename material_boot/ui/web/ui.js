@@ -1,4 +1,4 @@
-import { dots, frameAt } from "./indicator.js";
+import { dots, frameAt, pointAt, ramp, samplePath, stopShows, trackRuns } from "./indicator.js";
 
 // Small UI toolkit: hyperscript, icons, toasts, hints, ripple, the wavy progress bar, FLIP reordering. No dependencies.
 
@@ -121,26 +121,45 @@ export function flip(container, mutate) {
   }
 }
 
-// Material 3 Expressive wavy progress indicator: a travelling sine wave for the finished part, a straight track for the rest.
-// value 0..1 (determinate) or null (indeterminate: a wave of fixed length sweeps along).
+// Material 3 Expressive wavy progress indicator, a bar or a ring (the same shape as the boot splash's, numbers from indicator.js): the finished part is a travelling
+// sine wave, then a gap, then the track for the rest only (a bar ends with a stop dot), the wave flat at 0 and at 100 %.
+// value 0..1 (determinate) or null (indeterminate: a wave of changing length sweeps along or turns round).
 export class WavyProgress {
-  constructor(width = 560) {
-    this.W = width;
+  // width: the bar's length; or {ring: true, size} for a ring that fits a box of `size` px (round the icon of a part while it applies)
+  constructor(width = 560, opt = {}) {
+    const ring = typeof width === "object" ? !!width.ring : !!opt.ring;
+    const size = typeof width === "object" ? width.size || 56 : opt.size || 56;
+    const stroke = ring ? Math.max(3, size / 14) : 6;
+    this.ring = ring;
     this.value = null;
     this.shown = 0;
-    this.phase = 0;
     this.ns = "http://www.w3.org/2000/svg";
     this.svg = document.createElementNS(this.ns, "svg");
-    this.svg.setAttribute("class", "wavy");
-    this.svg.setAttribute("viewBox", `0 -14 ${this.W} 28`);
-    this.svg.setAttribute("preserveAspectRatio", "none");
+    this.svg.setAttribute("class", ring ? "wavy ring" : "wavy");
     this.svg.setAttribute("role", "progressbar");
-    this.track = this.mk("var(--c-secondary-container)", 6);
-    this.wave = this.mk("var(--c-primary)", 6);
+    if (ring) {
+      const r = size / 2 - stroke * 1.6, amp = stroke * 0.55;
+      this.pad = stroke * 1.6;
+      this.g = { ring: 1, rx: 0, ry: 0, ra: r, rb: r, rc: r, L: 0, stroke, amp, gap: stroke * 1.4, step: 2, tstep: 2, bx: 0, by: 0 };
+      this.g.L = 2 * Math.PI * r;
+      const waves = Math.max(3, Math.round(this.g.L / (stroke * 4.2)));
+      this.g.lam = this.g.L / waves;
+      const v = size / 2 + 2;
+      this.svg.setAttribute("viewBox", `${-v} ${-v} ${2 * v} ${2 * v}`);
+      this.svg.setAttribute("width", size);
+      this.svg.setAttribute("height", size);
+    } else {
+      this.W = width;
+      this.g = { ring: 0, L: width - stroke, stroke, amp: 7, lam: 44, gap: 8 + stroke, step: 3, tstep: 3, bx: 0, by: -stroke / 2 };
+      this.svg.setAttribute("viewBox", `0 -14 ${this.W} 28`);
+      this.svg.setAttribute("preserveAspectRatio", "none");
+    }
+    this.track = this.mk("var(--c-secondary-container)", stroke);
+    this.wave = this.mk("var(--c-primary)", stroke);
     this.dot = document.createElementNS(this.ns, "circle");
-    this.dot.setAttribute("r", "3");
+    this.dot.setAttribute("r", stroke / 2);
     this.dot.setAttribute("fill", "var(--c-primary)");
-    this.svg.append(this.track, this.wave, this.dot);
+    this.svg.append(this.dot);
     this.raf = null;
     this.t0 = performance.now();
     this.tick = this.tick.bind(this);
@@ -161,30 +180,46 @@ export class WavyProgress {
     this.svg.setAttribute("aria-valuenow", v == null ? "" : Math.round(v * 100));
   }
   stop() { cancelAnimationFrame(this.raf); }
+  // the numbers of one frame: where the wave starts, how long it is, how tall (0..1) and its phase
+  frame(t, reduce) {
+    const g = this.g, phase = reduce ? 0 : t * 5.2;
+    if (this.value == null) {
+      const u = (t % 2.4) / 2.4;
+      if (g.ring) return { s0: u * g.L, len: (0.18 + 0.42 * (0.5 + 0.5 * Math.sin(u * 2 * Math.PI - 1.2))) * g.L, scale: 1, phase };
+      const s0 = Math.max(0, u * 1.38 - 0.38) * g.L;
+      return { s0, len: Math.min(1, u * 1.38) * g.L - s0, scale: 1, phase };
+    }
+    this.shown += (this.value - this.shown) * 0.12; // ease toward the target
+    return { s0: 0, len: this.shown * g.L, scale: ramp(this.shown), phase };
+  }
   tick(now) {
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = (now - this.t0) / 1000;
-    this.phase = reduce ? 0 : t * 5.2;
-    let a, b;
-    if (this.value == null) { // indeterminate: a 38% long wave segment travelling left to right and back around
-      const len = this.W * 0.38, pos = ((t * 0.55) % 1) * (this.W + len) - len;
-      a = Math.max(0, pos); b = Math.min(this.W, pos + len);
-    } else {
-      this.shown += (this.value - this.shown) * 0.12; // ease toward the target
-      a = 0; b = this.W * this.shown;
-    }
-    const amp = this.value != null && (this.shown < 0.02 || this.shown > 0.985) ? 0 : 7; // flat at both ends, as in the M3 spec
-    const k = (2 * Math.PI) / 44;
-    let d = "";
-    for (let x = a; x <= b; x += 3) d += (d ? "L" : "M") + x.toFixed(1) + " " + (Math.sin(x * k - this.phase) * amp).toFixed(2);
-    if (b > a) d += "L" + b.toFixed(1) + " " + (Math.sin(b * k - this.phase) * amp).toFixed(2);
-    this.wave.setAttribute("d", d || "M0 0");
-    this.track.setAttribute("d", `M${Math.min(this.W, b + 14)} 0H${this.W}`);
-    this.dot.setAttribute("cx", this.W - 3);
-    this.dot.setAttribute("cy", 0);
-    this.dot.style.opacity = this.value != null && this.shown > 0.985 ? 0 : 1;
+    const g = this.g, f = this.frame((now - this.t0) / 1000, reduce);
+    const wv = (l) => g.amp * f.scale * Math.sin((2 * Math.PI * l) / g.lam - f.phase);
+    const d = (pts) => pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(2)).join("");
+    this.wave.setAttribute("d", f.len > 0.5 ? d(samplePath(g, f.s0, f.s0 + f.len, 2, wv)) : "M0 0");
+    this.track.setAttribute("d", trackRuns(g, f.s0, f.len).map(([a, b]) => d(samplePath(g, a, b, 4))).join("") || "M0 0");
+    const showStop = stopShows(g, f.s0, f.len);
+    if (showStop) { const [x, y] = pointAt(g, g.L); this.dot.setAttribute("cx", x); this.dot.setAttribute("cy", y); }
+    this.dot.style.opacity = showStop ? 1 : 0;
     this.raf = requestAnimationFrame(this.tick);
   }
+}
+
+// A part's icon in a round badge with a ring that turns round it while the part is being applied, full when done, dimmed if it failed.
+export function partBadge(iconName, label) {
+  const size = 64, ring = new WavyProgress({ ring: true, size });
+  ring.set(0);
+  const el = h("div", { class: "part", "data-state": "wait" }, h("div", { class: "part-ring", style: { width: size + "px", height: size + "px" } }, ring.svg, h("span", { class: "part-ico" }, icon(iconName))), h("span", { class: "small" }, label));
+  return {
+    el,
+    state(s) { // wait | run | done | fail
+      el.dataset.state = s;
+      ring.set(s === "run" ? null : s === "done" ? 1 : 0);
+      if (s === "fail") ring.stop();
+    },
+    stop() { ring.stop(); },
+  };
 }
 
 // The boot splash's loading indicator drawn over a still made without it (the preview of the Boot splash page). `spec` is what the Plymouth part gives: its
