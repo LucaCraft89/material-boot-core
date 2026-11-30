@@ -22,7 +22,7 @@ One JSON file per part in a plugin directory: `/usr/share/material-boot/plugins.
   "entry": "/usr/share/material-plymouth/bin/mgplugin.py",
   "commands": {"apply": "render the theme and rebuild the initramfs", "status": "what is installed"},
   "menu": [["Apply the Plymouth theme", "Render it and rebuild the initramfs", ["plymouth", "apply"]]],
-  "conf": ["PLYMOUTH", "PLYMOUTH_BAR", "PLYMOUTH_MOTION"],
+  "conf": ["PLYMOUTH", "PLYMOUTH_BAR", "PLYMOUTH_INDICATOR", "PLYMOUTH_MOTION"],
   "install": {"default": false, "needs": ["grub"]},
   "hooks": ["detect", "plan", "install", "uninstall", "migrate", "verify", "doctor"]
 }
