@@ -8,10 +8,14 @@ the keys it owns (docs/plugins.md); the defaults and the allowed values are stil
 import re
 from pathlib import Path
 
+LOGO_PATH = "/var/lib/material-boot/logo.png"  # the one place a logo of your own lives (material_boot/logo.py has the same constant)
+
 CONF_DEFAULTS = {
     "RAW_NAME": "on",
     "COUNTDOWN": "on",
     "LOGO": "on",
+    "LOGO_FILE": "",  # "": the firmware's logo (or the penguin); else the path of a logo of your own (only LOGO_PATH is accepted: the editor puts it there)
+    "LOGO_STYLE": "silhouette",  # how a logo of your own is drawn
     "COOKIE": "on",
     "HINTS": "on",
     "STYLE": "rail",
@@ -28,11 +32,19 @@ CONF_DEFAULTS = {
 CONF_CHOICES = {
     "STYLE": ("rail", "clean", "list", "split", "full"),
     "SCHEME": ("dark", "light"),
+    "LOGO_STYLE": ("silhouette", "colour"),
     "MODE": ("dynamic", "snapshot"),
     "PLYMOUTH_BAR": ("indeterminate", "progress"),
     "PLYMOUTH_INDICATOR": ("ring", "bar"),
     "PLYMOUTH_MOTION": ("full", "calm", "off"),
 }
+
+
+def logo_file(value):
+    """Where the logo of your own is read from: the setting's value, except that a test running as a normal user may move it with $MG_LOGO_FILE (ignored as root)."""
+    import os
+
+    return os.environ["MG_LOGO_FILE"] if value and os.geteuid() != 0 and os.environ.get("MG_LOGO_FILE") else value
 
 
 def load_conf(path=None):
@@ -49,6 +61,8 @@ def load_conf(path=None):
             k, v = m[1], m[2].strip()
             if k == "TIMEOUT":
                 c[k] = v if v.isdigit() else ""
+            elif k == "LOGO_FILE":
+                c[k] = v if v == LOGO_PATH else ""
             elif k in CONF_CHOICES:
                 c[k] = v.lower() if v.lower() in CONF_CHOICES[k] else c[k]
             elif v.lower() in ("on", "off", "yes", "no", "true", "false", "1", "0"):
@@ -64,6 +78,8 @@ def _conf_ok(key, value):
         return False
     if key == "TIMEOUT":
         return value == "" or value.isdigit()
+    if key == "LOGO_FILE":
+        return value in ("", LOGO_PATH)
     if key in CONF_CHOICES:
         return value in CONF_CHOICES[key]
     return value in ("on", "off")

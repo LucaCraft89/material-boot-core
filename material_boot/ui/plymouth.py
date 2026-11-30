@@ -13,6 +13,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ..conf import LOGO_PATH
+
 SCREENS = ("boot", "password", "shutdown")
 SIZE_MIN, SIZE_MAX = (320, 180), (3840, 2160)
 
@@ -37,7 +39,7 @@ def os_release():
     return ""
 
 
-def still(draft, screen, size, icon_dirs=(), timeout=90, spec_out=None):
+def still(draft, screen, size, icon_dirs=(), timeout=90, spec_out=None, logo=None):
     """PNG bytes of `screen` for the draft `{conf, overrides}` (already validated). With a dict as `spec_out` the picture is drawn WITHOUT the loading indicator and the dict
     is filled with the indicator's numbers (the browser draws it moving over the picture). Raises RuntimeError with a readable message when the part cannot draw it."""
     if screen not in SCREENS:
@@ -48,6 +50,9 @@ def still(draft, screen, size, icon_dirs=(), timeout=90, spec_out=None):
         (root / "etc/material-grub").mkdir(parents=True)
         # the conf the part reads: the defaults of the keys the draft does not set are the part's own (load_conf fills them in)
         (root / "etc/material-grub.conf").write_text("".join(f"{k}={v}\n" for k, v in draft["conf"].items()))
+        if logo and draft["conf"].get("LOGO_FILE"):  # a logo of your own: a copy where the part looks for it under the scratch root
+            (root / LOGO_PATH.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(logo, root / LOGO_PATH.lstrip("/"))
         (root / "etc/material-grub/overrides.json").write_text(json.dumps(draft["overrides"]))
         (root / "etc/os-release").write_text(os_release())
         icons = root / "etc/material-grub/icons"

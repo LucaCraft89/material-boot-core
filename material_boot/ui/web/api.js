@@ -23,6 +23,8 @@ export const api = {
   palette: (seed) => call("GET", "/api/palette?seed=" + encodeURIComponent(seed)),
   preview: async (body) => URL.createObjectURL(await (await call("POST", "/api/preview", body, true)).blob()),
   uploadIcon: (name, blob) => call("POST", "/api/icon?name=" + encodeURIComponent(name), blob),
+  uploadLogo: (blob) => call("POST", "/api/logo", blob),
+  logoThumb: async (style) => { try { return URL.createObjectURL(await (await call("GET", "/api/logo?style=" + style, undefined, true)).blob()); } catch { return null; } },
   ventoySticks: () => call("GET", "/api/ventoy/sticks"),
   ventoyState: (path) => call("GET", "/api/ventoy/state?path=" + encodeURIComponent(path)),
   ventoyIcon: (path, name, blob) => call("POST", "/api/ventoy/icon?path=" + encodeURIComponent(path) + "&name=" + encodeURIComponent(name), blob),

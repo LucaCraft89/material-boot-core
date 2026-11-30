@@ -5,6 +5,7 @@ shows is what the apply step bakes. Pillow + stdlib."""
 import copy
 import io
 import json
+import os
 import tempfile
 import threading
 from pathlib import Path
@@ -83,9 +84,14 @@ class Previewer:
                 if "logo" not in self._cache:
                     self._cache["logo"] = {}
                 lg = self._cache["logo"]
-                if H not in lg:
-                    lg[H] = mgscenes.machine_logo(self.pkg, round(120 * H / 1080))
-                R.preview_logo = lg[H]
+                own = conf.get("LOGO_FILE", "")  # a logo of your own: keyed by file, time and style so a new upload shows at once
+                try:
+                    stamp = (own, os.stat(own).st_mtime_ns, conf.get("LOGO_STYLE", "")) if own else None
+                except OSError:
+                    stamp = None
+                if (H, stamp) not in lg:
+                    lg[(H, stamp)] = mgscenes.machine_logo(self.pkg, round(120 * H / 1080), conf=conf)
+                R.preview_logo = lg[(H, stamp)]
             overlay = mgcustom.apply(
                 R, ov, ents, self.pkg, aspect, size, self.classes, icon_dir=icon_dir, tmp=self.tmp.name, always=True
             )

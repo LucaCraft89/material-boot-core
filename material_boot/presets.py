@@ -20,6 +20,7 @@ CONF_KEYS = (
     "STYLE",
     "COOKIE",
     "LOGO",
+    "LOGO_STYLE",
     "HINTS",
     "RAW_NAME",
     "COUNTDOWN",

@@ -230,6 +230,29 @@ def main():
         page.locator(".style-card:has(b:text-is('Rail'))").click()
         preview_ready(page)
 
+        # --- a logo of your own: upload, see it, change how it is drawn, take it out
+        from PIL import Image as _Im
+
+        logo = SHOTS.parent / "e2e-logo.png"
+        _im = _Im.new("RGBA", (200, 120), (0, 0, 0, 0))
+        _im.paste((220, 30, 30, 255), (20, 10, 180, 110))
+        _im.save(logo)
+        check(page.locator("img.own-logo:visible").count() == 0, "a logo of your own is shown before any was chosen")
+        before = page.locator("#frame img[style*='opacity: 1']").first.get_attribute("src")
+        page.locator(".card:has(h2:text-is('Your own logo')) input[type=file]").set_input_files(str(logo))
+        page.wait_for_selector("img.own-logo:visible", timeout=15000)
+        preview_ready(page)
+        check(page.locator("#frame img[style*='opacity: 1']").first.get_attribute("src") != before, "the preview did not take the new logo")
+        check(page.locator(".chip.dirty").count() == 1, "choosing a logo did not mark unsaved changes")
+        shot(page, "05b-own-logo-light")
+        thumb = "() => { const i = document.querySelector('img.own-logo'); if (!i || !i.complete || !i.naturalWidth) return ''; const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 8, 8); return [...x.getImageData(4, 4, 1, 1).data].join(','); }"
+        page.wait_for_function(thumb)
+        sil = page.evaluate(thumb)
+        page.get_by_role("button", name="Full colour", exact=True).click()
+        page.wait_for_function(f"() => ({thumb})() && ({thumb})() !== '{sil}'", timeout=15000)
+        page.get_by_role("button", name="Use the firmware's logo").click()
+        check(page.locator("img.own-logo:visible").count() == 0, "the logo is still shown after taking it out")
+
         # --- entries: order, per-entry edit
         page.get_by_role("button", name="Entries").first.click()
         expect(page.locator("h1")).to_have_text("Entries")

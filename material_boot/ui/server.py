@@ -29,6 +29,7 @@ from .. import conf as mgconf
 from .. import (
     custom as mgcustom,  # noqa: F401  (imported early: a broken install fails at start, not on the first preview)
 )
+from .. import logo as mglogo
 from .. import overrides as mgoverrides
 from .. import presets as mgpresets
 from . import paths as mgpaths
@@ -95,6 +96,8 @@ class App:
         self.last_ping = time.time()
         self.staging = cache_dir() / "icons"
         self.staging.mkdir(parents=True, exist_ok=True)
+        self.logo_staged = cache_dir() / "logo.png"  # the picture uploaded in this session (already decoded and encoded again), not yet applied
+        self.logo_staged.unlink(missing_ok=True)
         self.previewer = None
         self.pv_lock = threading.Lock()
         self.job_busy = False
@@ -205,6 +208,18 @@ class App:
             with self.lock:
                 self.job_busy = False
 
+    def logo_file(self):
+        """The logo of your own the previews and the apply step use: the one staged in this session, else the installed one, else None."""
+        for f in (self.logo_staged, Path(os.environ.get("MG_HELPER_ROOT") or "/") / mgconf.LOGO_PATH.lstrip("/")):
+            if f.is_file():
+                return f
+        return None
+
+    def with_logo(self, draft):
+        """The draft with LOGO_FILE pointing at the file the previews can read (or empty when there is none): previews draw what Apply would write."""
+        f = self.logo_file() if draft["conf"].get("LOGO_FILE") else None
+        return {**draft, "conf": {**draft["conf"], "LOGO_FILE": str(f) if f else ""}}
+
     def apply_request(self, draft, plymouth_cmdline=False):
         clean, errs = mgstate.check_draft(draft)
         if errs:
@@ -214,8 +229,12 @@ class App:
             ic = r.get("icon", "")
             if ic.startswith("file:") and (self.staging / ic[5:]).is_file():
                 icons[ic[5:]] = base64.b64encode((self.staging / ic[5:]).read_bytes()).decode()
+        logo = None
+        if clean["conf"].get("LOGO_FILE") and self.logo_staged.is_file():  # only a picture staged in this session is sent; an installed one stays as it is
+            logo = base64.b64encode(self.logo_staged.read_bytes()).decode()
         return {
             "verb": "apply",
+            "logo": logo,
             "conf": clean["conf"],
             "overrides": clean["overrides"],
             "icons": icons,
@@ -460,6 +479,7 @@ def api_preview(h, q, g):
     draft, errs = mgstate.check_draft(req.get("draft", {}))
     if errs:
         return h.fail(400, "; ".join(errs))
+    draft = h.app.with_logo(draft)
     ents, menu, _ = mgstate.entries()
     if not any(e["class"] == req.get("class") for e in ents):
         ents, menu = [e for e in ents], menu
@@ -506,6 +526,34 @@ def api_icon_upload(h, q, g):
             return h.fail(400, "that is not a readable picture")
     (h.app.staging / name).write_bytes(raw)
     return h.send(200, {"name": name})
+
+
+def api_logo_upload(h, q, g):
+    """A logo of your own: PNG, JPEG or WebP, up to 2 MB. It is decoded and encoded again here (never kept as sent) and staged; Apply writes it."""
+    try:
+        png = mglogo.sanitize(h.body())
+    except mglogo.LogoError as e:
+        return h.fail(400, str(e))
+    h.app.logo_staged.write_bytes(png)
+    return h.send(200, {"ok": True})
+
+
+def api_logo_get(h, q, g):
+    """The logo of your own as the theme draws it ({style: silhouette|colour}, 120 px), or 404 when there is none: it is what the Style page shows."""
+    f = h.app.logo_file()
+    if f is None:
+        return h.fail(404, "no logo of your own")
+    style = q.get("style", ["silhouette"])[0]
+    if style not in ("silhouette", "colour"):
+        return h.fail(400, "unknown style")
+    im = mglogo.render(f, 120, style)
+    if im is None:
+        return h.fail(415, "that picture shows nothing")
+    import io
+
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return h.send(200, out.getvalue(), "image/png")
 
 
 def api_icon_get(h, q, g):
@@ -732,7 +780,7 @@ def api_plymouth_preview(h, q, g):
     try:
         mgplymouth.parse_size(size)
         spec = {} if (req.get("moving") is True and screen == "boot") else None
-        png = mgplymouth.still(draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging), spec_out=spec)
+        png = mgplymouth.still(draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging), spec_out=spec, logo=h.app.logo_file())
     except ValueError as e:
         return h.fail(400, str(e))
     except RuntimeError as e:
@@ -892,6 +940,8 @@ ROUTES = {
     ("POST", "/api/plymouth/preview"): api_plymouth_preview,
     ("POST", "/api/plymouth/run"): api_plymouth_run,
     ("POST", "/api/icon"): api_icon_upload,
+    ("POST", "/api/logo"): api_logo_upload,
+    ("GET", "/api/logo"): api_logo_get,
     ("POST", "/api/apply"): api_apply,
     ("POST", "/api/update/check"): api_update_check,
     ("POST", "/api/update/run"): api_update_run,

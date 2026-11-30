@@ -101,6 +101,8 @@ class Server(unittest.TestCase):
             "    info = PngImagePlugin.PngInfo()\n"
             "    info.add_text('conf', (root / 'etc/material-grub.conf').read_text())\n"
             "    info.add_text('screen', screen)\n"
+            "    lg = root / 'var/lib/material-boot/logo.png'\n"
+            "    info.add_text('logo', 'yes' if lg.is_file() and lg.stat().st_size > 50 else '')\n"
             "    info.add_text('icons', ','.join(sorted(p.name for p in (root / 'etc/material-grub/icons').iterdir())))\n"
             "    im.save(out, pnginfo=info)\n"
             "    return 0\n"
@@ -294,6 +296,134 @@ class Server(unittest.TestCase):
         self.assertEqual(
             json.loads((root / "etc/material-grub/overrides.json").read_text())["seed"]["color"], "#7E57C2"
         )
+
+    # ------------------------------------------------------------ a logo of your own
+    def png(self, color=(200, 20, 20, 255), size=(300, 200), fmt="PNG"):
+        from PIL import Image
+
+        im = Image.new("RGBA", size, (0, 0, 0, 0))
+        for x in range(size[0] // 4, size[0] * 3 // 4):
+            for y in range(size[1] // 4, size[1] * 3 // 4):
+                im.putpixel((x, y), color)
+        b = io.BytesIO()
+        (im.convert("RGB") if fmt == "JPEG" else im).save(b, fmt)
+        return b.getvalue()
+
+    def test_logo_upload_is_checked_staged_and_shown(self):
+        from material_boot import conf as mgconf
+
+        self.app.logo_staged.unlink(missing_ok=True)
+        root = self.t / "root"
+        self.assertFalse((root / mgconf.LOGO_PATH.lstrip("/")).exists())
+        self.assertEqual(self.req("GET", "/api/logo")[0], 404)
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
+        for bad in (svg, b"", b"junk", b"x" * (3 * 1024 * 1024)):
+            self.assertEqual(self.req("POST", "/api/logo", bad, headers={"Content-Type": "application/octet-stream"})[0], 400)
+        self.assertEqual(self.req("GET", "/api/logo")[0], 404, "a refused picture is not kept")
+        st, d, _ = self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
+        self.assertEqual((st, d), (200, {"ok": True}))
+        st, png, r = self.req("GET", "/api/logo?style=silhouette", raw=True)
+        self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"))
+        from PIL import Image
+
+        sil = Image.open(io.BytesIO(png))
+        self.assertEqual(sil.size, (120, 120))
+        col = Image.open(io.BytesIO(self.req("GET", "/api/logo?style=colour", raw=True)[1]))
+        self.assertNotEqual(sil.getpixel((60, 60)), col.getpixel((60, 60)))
+        self.assertEqual(self.req("GET", "/api/logo?style=neon")[0], 400)
+        self.assertFalse((root / mgconf.LOGO_PATH.lstrip("/")).exists(), "nothing is written until Apply")
+
+    def test_apply_writes_the_logo_through_the_helper_and_taking_it_out_removes_it(self):
+        from material_boot import conf as mgconf
+
+        root, lp = self.t / "root", self.t / "root" / mgconf.LOGO_PATH.lstrip("/")
+        self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
+        draft = {"conf": {"LOGO_FILE": mgconf.LOGO_PATH, "LOGO_STYLE": "colour"}, "overrides": {}}
+        st, d, _ = self.req("POST", "/api/apply", {"draft": draft})
+        ev = self.events(d["job"])
+        self.assertTrue(ev[-1]["ok"], ev)
+        self.assertTrue(lp.is_file(), "the helper wrote the logo")
+        from PIL import Image
+
+        self.assertEqual(Image.open(lp).format, "PNG")
+        self.assertIn(f"LOGO_FILE={mgconf.LOGO_PATH}", (root / "etc/material-grub.conf").read_text())
+        self.assertIn("LOGO_STYLE=colour", (root / "etc/material-grub.conf").read_text())
+        # the previews draw it too: the Plymouth stand-in gets the file under its scratch root
+        st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": ""}, "overrides": {}}})
+        self.assertTrue(self.events(d["job"])[-1]["ok"])
+        self.assertFalse(lp.exists(), "taking the logo out removes the picture")
+
+    def test_the_helper_does_not_trust_the_logo_it_is_sent(self):
+        import base64
+        import subprocess
+
+        from material_boot import conf as mgconf
+
+        lp = self.t / "root" / mgconf.LOGO_PATH.lstrip("/")
+        lp.unlink(missing_ok=True)
+        env = dict(os.environ)
+        for name, payload in (("svg", b"<svg><script/></svg>"), ("junk", b"junk")):
+            req = {"verb": "apply", "conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}, "logo": base64.b64encode(payload).decode()}
+            r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn("the logo", r.stdout, name)
+            self.assertFalse(lp.exists(), name)
+        # a conf that names a logo nobody sent and nobody installed is refused
+        req = {"verb": "apply", "conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}
+        r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("none was sent", r.stdout)
+        # another path is not a setting at all
+        req = {"verb": "apply", "conf": {"LOGO_FILE": "/etc/shadow"}, "overrides": {}}
+        r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+        self.assertIn("not allowed", r.stdout)
+
+    def test_a_failed_apply_puts_the_old_logo_back(self):
+        from material_boot import conf as mgconf
+
+        lp = self.t / "root" / mgconf.LOGO_PATH.lstrip("/")
+        self.req("POST", "/api/logo", self.png((10, 200, 10, 255)), headers={"Content-Type": "image/png"})
+        st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}})
+        self.assertTrue(self.events(d["job"])[-1]["ok"])
+        before = lp.read_bytes()
+        self.req("POST", "/api/logo", self.png((200, 10, 10, 255)), headers={"Content-Type": "image/png"})
+        os.environ["FAKE_APPLY_RC"] = "1"
+        try:
+            st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}})
+            ev = self.events(d["job"])
+        finally:
+            del os.environ["FAKE_APPLY_RC"]
+        self.assertFalse(ev[-1]["ok"])
+        self.assertEqual(lp.read_bytes(), before, "the previous logo is back")
+        st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": ""}, "overrides": {}}})
+        self.events(d["job"])
+
+    def test_a_failed_first_apply_leaves_no_logo_behind(self):
+        from material_boot import conf as mgconf
+
+        lp = self.t / "root" / mgconf.LOGO_PATH.lstrip("/")
+        lp.unlink(missing_ok=True)
+        self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
+        os.environ["FAKE_APPLY_RC"] = "1"
+        try:
+            st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}})
+            ev = self.events(d["job"])
+        finally:
+            del os.environ["FAKE_APPLY_RC"]
+        self.assertFalse(ev[-1]["ok"])
+        self.assertFalse(lp.exists(), "the logo that was written for the failed apply is taken out again")
+
+    def test_plymouth_preview_gets_the_logo_under_its_scratch_root(self):
+        from material_boot import conf as mgconf
+
+        self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
+        draft = {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}
+        st, png, _ = self.req("POST", "/api/plymouth/preview", {"draft": draft, "screen": "boot", "size": "640x360"}, raw=True)
+        self.assertEqual(st, 200)
+        from PIL import Image
+
+        self.assertIn(f"LOGO_FILE={mgconf.LOGO_PATH}", Image.open(io.BytesIO(png)).text["conf"])
+        self.assertTrue(Image.open(io.BytesIO(png)).text["logo"], "the picture is in the scratch root")
 
     def test_apply_failure_restores_and_reports(self):
         root = self.t / "root"

@@ -4,8 +4,8 @@ It reads ONE JSON request on stdin and prints one JSON event per line on stdout 
 step, info, ok, warn, error, log, done). It takes no arguments and no environment: what it may do is the fixed list of verbs below, and every
 value is validated again here, because the caller is an unprivileged program.
 
-  apply   {"verb": "apply", "conf": {...}, "overrides": {...}, "icons": {"name.png": "<base64>"}}
-          backs up the current files, writes icons, overrides.json and the runtime options, runs `material-boot grub apply`, restores the backup if that fails.
+  apply   {"verb": "apply", "conf": {...}, "overrides": {...}, "icons": {"name.png": "<base64>"}, "logo": "<base64 PNG>"}
+          backs up the current files, writes icons, the logo of your own (decoded and encoded again here: never stored as sent), overrides.json and the runtime options, runs `material-boot grub apply`, restores the backup if that fails.
   plymouth {"verb": "plymouth", "action": "apply"|"remove", "cmdline": true|false}
           runs `material-boot plymouth apply|remove` (the optional Plymouth part, when it is installed). Only with "cmdline": true may it edit the kernel command line
           or the mkinitcpio hooks; without it apply passes --no-cmdline.
@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from .. import conf as mgrub  # noqa: E402
+from .. import logo as mglogo  # noqa: E402
 from .. import overrides as mgoverrides  # noqa: E402
 from .. import plugins as mgplugins  # noqa: E402
 
@@ -44,6 +45,8 @@ CONF_KEYS = (
     "STYLE",
     "COOKIE",
     "LOGO",
+    "LOGO_FILE",
+    "LOGO_STYLE",
     "HINTS",
     "RAW_NAME",
     "COUNTDOWN",
@@ -64,6 +67,7 @@ CONF = p("/etc/material-grub.conf")
 OVERRIDES = p("/etc/material-grub/overrides.json")
 ICONS = OVERRIDES.parent / "icons"
 BACKUPS = p("/var/backups/material-grub")
+LOGO = p(mgrub.LOGO_PATH)
 APPLY = os.environ.get("MG_HELPER_APPLY") if TEST else find_cli()
 
 
@@ -116,13 +120,24 @@ def check_icon(name, raw):
 
 
 def backup():
-    d = BACKUPS / ("gui-" + time.strftime("%Y%m%d-%H%M%S"))
-    d.mkdir(parents=True, exist_ok=True)
+    base = "gui-" + time.strftime("%Y%m%d-%H%M%S")
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    for n in range(100):  # two applies in the same second must not share a folder: the second would restore the first one's files
+        d = BACKUPS / (base if n == 0 else f"{base}-{n}")
+        try:
+            d.mkdir()
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise OSError("could not make a backup folder")
     for f in (CONF, OVERRIDES):
         if f.is_file():
             shutil.copy2(f, d / f.name)
     if ICONS.is_dir():
         shutil.copytree(ICONS, d / "icons", dirs_exist_ok=True)
+    if LOGO.is_file():
+        shutil.copy2(LOGO, d / "logo.png")
     return d
 
 
@@ -135,6 +150,11 @@ def restore(d):
     if (d / "icons").is_dir():
         shutil.rmtree(ICONS, ignore_errors=True)
         shutil.copytree(d / "icons", ICONS)
+    if (d / "logo.png").is_file():
+        LOGO.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(d / "logo.png", LOGO)
+    elif LOGO.exists():
+        LOGO.unlink()
 
 
 def plymouth_usable():
@@ -177,6 +197,14 @@ def verb_apply(req):
         except (ValueError, TypeError) as e:
             die(str(e))
         icons[name] = raw
+    logo = None
+    if req.get("logo"):
+        try:
+            logo = mglogo.sanitize(base64.b64decode(req["logo"], validate=True))
+        except (ValueError, TypeError) as e:  # LogoError is a ValueError
+            die("the logo: " + str(e))
+    if conf.get("LOGO_FILE") == mgrub.LOGO_PATH and logo is None and not LOGO.is_file():
+        die("the settings name a logo of your own, but none was sent and none is installed")
     for r in ov["entries"]:  # every picture a rule points to must exist after this write
         ic = r.get("icon", "")
         if ic.startswith("file:") and ic[5:] not in icons and not (ICONS / ic[5:]).is_file():
@@ -194,6 +222,12 @@ def verb_apply(req):
             ICONS.mkdir(parents=True, exist_ok=True)
             for name, raw in icons.items():
                 (ICONS / name).write_bytes(raw)
+        if logo is not None:
+            LOGO.parent.mkdir(parents=True, exist_ok=True)
+            LOGO.write_bytes(logo)
+            LOGO.chmod(0o644)
+        elif conf.get("LOGO_FILE") == "" and LOGO.exists():  # the logo of your own was taken out: the picture goes with it
+            LOGO.unlink()
         mgoverrides.save(ov, OVERRIDES)
         if conf:
             mgrub.write_conf(CONF, {k: str(v) for k, v in conf.items()})

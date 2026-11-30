@@ -228,6 +228,31 @@ const STYLES = [
   ["list", "List", "The whole menu as a centred list of icon and name pills."],
   ["split", "Split", "The logo and name on the left, the list on the right."],
 ];
+// A logo of your own for the cookie: the boot menu, the boot splash and every preview use it instead of the firmware's. Uploaded here (PNG, JPEG or WebP; the
+// program decodes it and draws it again, it never keeps the file as sent) and written by Apply.
+const OWN_LOGO = "/var/lib/material-boot/logo.png";
+function ownLogoCard(c, set) {
+  const on = c.LOGO_FILE === OWN_LOGO;
+  const thumb = h("img", { class: "own-logo", alt: "Your logo", hidden: !on });
+  if (on) api.logoThumb(c.LOGO_STYLE || "silhouette").then((u) => { if (u) { thumb.src = u; thumb.hidden = false; } else thumb.hidden = true; });
+  const pick = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, onChange: async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try { await api.uploadLogo(f); c.LOGO_FILE = OWN_LOGO; c.LOGO = "on"; c.COOKIE = "on"; touch(); render(); }
+    catch (err) { toast("That logo cannot be used: " + err.message); }
+  } });
+  return card("Your own logo",
+    h("p", { class: "muted" }, "A picture of your own inside the cookie, in the boot menu, the boot splash and the previews, instead of the firmware's logo. PNG, JPEG or WebP up to 2 MB (no SVG). The program decodes it and draws it again; it is written when you press Apply."),
+    h("div", { class: "row", style: { alignItems: "center", gap: "16px" } },
+      thumb,
+      h("button", { class: "btn", type: "button", onClick: () => pick.click() }, icon("upload"), on ? "Choose another picture" : "Choose a picture"),
+      on ? h("button", { class: "btn text", type: "button", onClick: () => { c.LOGO_FILE = ""; touch(); render(); } }, icon("trash"), "Use the firmware's logo") : null,
+      pick),
+    on ? field("How it is drawn", "A silhouette is a dark shape like the firmware's logo (from the picture's transparency, or its difference from the background colour). Full colour keeps the picture as it is.",
+      seg([["silhouette", "Silhouette"], ["colour", "Full colour"]], c.LOGO_STYLE || "silhouette", (x) => { set("LOGO_STYLE", x); render(); })) : null,
+  );
+}
 function vStyle(v) {
   const c = S.draft.conf;
   const set = (k, val) => { c[k] = val; touch(); };
@@ -246,6 +271,7 @@ function vStyle(v) {
         field("Timeout (seconds)", "Seconds before the default entry boots. Empty keeps GRUB_TIMEOUT (or 5).", h("input", { type: "number", min: 0, max: 9999, value: c.TIMEOUT, placeholder: "default", onInput: (e) => set("TIMEOUT", e.target.value.replace(/\D/g, "").slice(0, 4)) })),
       ),
     ),
+    ownLogoCard(c, set),
     card("Colour scheme", h("p", { class: "muted" }, `This theme was built with the ${S.srv.scheme} scheme. The scheme is baked into the images at build time, so changing it means installing again (sudo ./install.sh --scheme light). The preview can show both.`), seg([["dark", "Preview dark"], ["light", "Preview light"]], S.dark ? "dark" : "light", (x) => { S.dark = x === "dark"; render(); })),
   );
 }
