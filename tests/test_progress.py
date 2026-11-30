@@ -39,6 +39,11 @@ class Lines(unittest.TestCase):
         self.assertEqual(out, ["\n== Material GRUB 1.2.0", "  ▸ Rendering the theme", "  ✓ Rendering the theme (46 s)"])
         self.assertEqual(raw, [])  # nothing is redrawn on a pipe
 
+    def test_no_event_prints_nothing(self):
+        v, out, _r, _l, _c = view()
+        v.handle(None)  # a part that has nothing to say passes None: it was printed as the word None
+        self.assertEqual(out, [])
+
     def test_a_new_step_ends_the_one_before_and_a_heading_ends_the_last(self):
         v, out, _r, _l, clock = view()
         v.begin("one")

@@ -77,6 +77,8 @@ class View:
 
     def handle(self, ev):
         """An event of a part (a dict, or a plain string for a part that only prints)."""
+        if ev is None:
+            return
         if not isinstance(ev, dict):
             ev = {"event": "info", "text": str(ev)}
         kind = ev.get("event", "info")
