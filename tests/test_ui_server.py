@@ -596,7 +596,7 @@ class Server(unittest.TestCase):
             rel = files[0]["path"]
 
             def shot(conf, **kw):
-                st, png, r = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "draft": {"conf": conf, "overrides": kw.get("ov", {})}}, raw=True)
+                st, png, r = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "scale": 0.6, "draft": {"conf": conf, "overrides": kw.get("ov", {})}}, raw=True)
                 self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"), png[:200])
                 return Image.open(io.BytesIO(png))
 
@@ -605,6 +605,9 @@ class Server(unittest.TestCase):
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "full"}).tobytes(), "the style of the draft is drawn")
             ov = {"entries": [{"match": {"title": files[0]["name"]}, "name": "My Fedora"}]}
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}, ov=ov).tobytes(), "a name in the draft is drawn")
+            # the list on the screen has the other images of the stick too, not only this one
+            (d / "ISO" / "ubuntu-24.04.iso").write_bytes(b"")
+            self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}).tobytes(), "a second image on the stick is a second row in the picture")
             # the cookie's logo: the Ventoy one, then a red one of your own in full colour
             spot = (round(1152 / 2 + 750 * 0.6 + 60 * 0.6), round(648 / 2 - 460 * 0.6 + 60 * 0.6))
             self.req("POST", "/api/ventoy/logo" + q, self.stick_png((220, 30, 30, 255)), headers={"Content-Type": "image/png"})

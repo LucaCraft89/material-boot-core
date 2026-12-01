@@ -762,18 +762,24 @@ def api_ventoy_preview(h, q, g):
     if not avail:
         return h.fail(500, "the theme package has no sizes to draw")
     res = "1920x1080" if "1920x1080" in avail else avail[0]
-    scale = min(1.0, max(0.25, float(req.get("scale", 0.6))))
+    scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
     import io
     import shutil
     import tempfile
 
     from PIL import Image
 
+    names = cmd_ventoy.scan(stick)
+    if rel not in names:  # a sample (no image on the stick yet)
+        names = [rel, "ISO/ubuntu-24.04.iso", "ISO/debian-12.iso", "ISO/archlinux.iso", "ISO/Win11_x64.iso"] if not names else names
+    shown = [rel] + [n for n in names if n != rel][:11]  # the list on the screen: this image and the others, in the stick's order (as many as fit)
+    shown.sort(key=lambda n: names.index(n) if n in names else -1)
     with tempfile.TemporaryDirectory(prefix="mg-ventoy-preview-") as td:
         sc = Path(td)
         (sc / "ventoy").mkdir()
-        (sc / rel).parent.mkdir(parents=True, exist_ok=True)
-        (sc / rel).write_bytes(b"")
+        for n in shown:
+            (sc / n).parent.mkdir(parents=True, exist_ok=True)
+            (sc / n).write_bytes(b"")
         mgrub.write_conf(sc / "ventoy/material-grub.conf", {**{k: str(v) for k, v in conf.items() if k != "MODE"}, "MODE": "snapshot"})
         mgoverrides.save(draft["overrides"], sc / cmd_ventoy.OVERRIDES)
         for what in (cmd_ventoy.ICONS, cmd_ventoy.LOGOFILE):
@@ -792,11 +798,15 @@ def api_ventoy_preview(h, q, g):
             env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)},
         )
         theme = sc / cmd_ventoy.THEMES / ("material_" + res)
-        uid = mgrub.uid("ventoy", rel)
-        key = cmd_ventoy.key_of(Path(rel).name, mgrub.load_rules(PKG))
-        scene = next(  # the image's own scene (a rule of yours or the list style), else its distro's (the full-screen style draws one per distro)
-            (theme / "icons" / f"{c}.png" for c in ("mgu_" + uid[3:], uid, "mg_" + key) if (theme / "icons" / f"{c}.png").is_file()), None
-        )
+        # The scene Ventoy shows while this image is selected: the class its menu_class rules give the file name (the whole list with this row lit)
+        scene = None
+        try:
+            rules = json.loads((sc / "ventoy/ventoy.json").read_text()).get("menu_class", [])
+            cls = next((x["class"] for x in rules if x.get("key") and x["key"] in Path(rel).name), None)
+            if cls and (theme / "icons" / f"{cls}.png").is_file():
+                scene = theme / "icons" / f"{cls}.png"
+        except (OSError, ValueError):
+            pass
         if r.returncode != 0 or scene is None:
             tail = " ".join((r.stdout + r.stderr).split())[-300:]
             return h.fail(500, "the Ventoy tool could not draw the preview: " + (tail or "no scene was made"))

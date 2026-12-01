@@ -103,14 +103,16 @@ function render(enter = false) {
   renderRail();
   renderTop();
   const layout = document.getElementById("layout");
-  const wide = ["overview", "presets", "update", "logs", "ventoy", "plymouth"].includes(S.view);
-  layout.className = "layout" + (wide ? " wide" : "") + (enter ? " enter" : "");
+  const vt = S.view === "ventoy" && !!VT.data; // a stick is open: its preview sits on the right, as the menu's does
+  const wide = ["overview", "presets", "update", "logs", "ventoy", "plymouth"].includes(S.view) && !vt;
+  layout.className = "layout" + (wide ? " wide" : "") + (vt ? " ventoy" : "") + (enter ? " enter" : "");
   const view = h("div", { class: "col view" });
   ({ overview: vOverview, style: vStyle, entries: vEntries, colours: vColours, plymouth: vPlymouth, ventoy: vVentoy, presets: vPresets, update: vUpdate, logs: vLogs })[S.view](view);
   layout.replaceChildren(view);
-  if (!wide) layout.append(previewPane());
+  if (vt) layout.append(vtPreviewPane());
+  else if (!wide) layout.append(previewPane());
   renderFab();
-  if (!wide) schedulePreview();
+  if (!wide && !vt) schedulePreview();
   if (S.view === "plymouth") schedulePly();
 }
 function renderRail() {
@@ -509,7 +511,6 @@ function vVentoy(v) {
   const d = VT.draft, c = d.conf;
   const set = (k, val) => { c[k] = val; render(); }; // every choice shows at once: the segments and toggles are drawn from the draft
   v.append(
-    vtPreviewCard(),
     card("Look on the stick",
       h("p", { class: "muted small mono" }, VT.data.path + (VT.data.installed.length ? " · themed for " + VT.data.installed.join(", ") : " · not themed yet")),
       h("div", { class: "grid cols2" },
@@ -551,11 +552,13 @@ function vVentoy(v) {
     vtDirty() ? h("span", { class: "chip dirty" }, "unsaved changes") : null));
 }
 // The stick's preview: the real Ventoy tool draws the scene of the selected image from the unsaved draft (Ventoy draws the list of images itself, over it).
-function vtPreviewCard() {
+function vtPreviewPane() {
   const f = VT.data.files.find((x) => x.path === VT.sel);
-  return card("Preview",
-    h("p", { class: "muted small" }, f ? `The screen shown for ${f.name}, drawn from the settings on this page before anything is written. Ventoy draws the list of images itself.` : "A sample screen (no image on the stick yet), drawn from the settings on this page. Ventoy draws the list of images itself."),
-    h("div", { class: "frame loading", id: "vt-frame", style: { marginTop: "10px" } }, h("img", { id: "vt-pv", alt: "Preview of the Ventoy screen" })));
+  return h("aside", { class: "preview card" },
+    h("div", { class: "card-head" }, h("h2", {}, "Live preview"), hint("The real Ventoy tool draws this from the settings on this page before anything is written: the screen Ventoy shows while the selected image is lit, with the other images of the stick as the rows. Nothing is written to the stick until you press the button.")),
+    h("div", { class: "frame loading", id: "vt-frame" }, h("img", { id: "vt-pv", alt: "Preview of the Ventoy screen" })),
+    h("p", { class: "muted small", style: { marginTop: "10px" } }, f ? f.name : "A sample (no image on the stick yet)"),
+    VT.data.files.length > 1 ? h("div", { class: "tools" }, ...VT.data.files.slice(0, 12).map((x) => h("button", { class: "chip", style: VT.sel === x.path ? { background: "var(--c-primary)", color: "var(--c-on-primary)" } : {}, onClick: () => { VT.sel = x.path; render(); } }, x.name.length > 22 ? x.name.slice(0, 20) + "…" : x.name))) : null);
 }
 let vtTimer = null, vtKey = "", vtN = 0;
 function vtSchedulePreview() {
@@ -568,7 +571,7 @@ function vtSchedulePreview() {
     const n = ++vtN;
     img.parentNode.classList.add("loading");
     try {
-      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, scale: 0.6 });
+      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, scale: 0.8 });
       if (n !== vtN || !document.body.contains(img)) { URL.revokeObjectURL(url); return; }
       vtKey = key;
       img.onload = () => img.parentNode.classList.remove("loading");
