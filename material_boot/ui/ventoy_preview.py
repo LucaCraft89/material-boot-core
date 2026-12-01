@@ -145,10 +145,10 @@ def render(
         raise RuntimeError("the Ventoy tool made no scene for this image")
     sw, sh = (int(v) for v in res.split("x"))
     im = Image.open(scene).convert("RGBA")
-    if im.size != (sw, sh):  # a scene of another size is centred on the screen and cut at its edges, as GRUB does
-        canvas = Image.new("RGBA", (sw, sh), im.getpixel((0, 0)))
-        canvas.paste(im, ((sw - im.width) // 2, (sh - im.height) // 2))
-        im = canvas
+    if (
+        im.size != (sw, sh)
+    ):  # the theme gives the scene's menu item icon_width x icon_height = the screen, so GRUB scales the picture to the whole screen
+        im = im.resize((sw, sh), Image.BICUBIC)
     light = (gpkg / "scheme.txt").is_file() and (gpkg / "scheme.txt").read_text().strip() == "light"
     if mode == "dynamic":  # the rows and the file name are drawn by GRUB at run time, from the names of the files
         R = scenes_mod.Renderer(core_pkg, 1080)

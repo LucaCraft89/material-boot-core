@@ -665,7 +665,7 @@ class Server(unittest.TestCase):
             self.assertEqual(
                 (st, Image.open(io.BytesIO(png)).size),
                 (200, (1720, 720)),
-                "a size chosen on the page is drawn at that size: the scene centred on it, cut at its edges as GRUB cuts it",
+                "a size chosen on the page is drawn at that size: the scene scaled to it, as the theme's icon_width x icon_height make GRUB do",
             )
             self.assertEqual(
                 Image.open(
@@ -737,7 +737,14 @@ class Server(unittest.TestCase):
             self.skipTest("no built GRUB package for the Ventoy preview")
         os.environ["MATERIAL_GRUB_PKG"] = pkg
         try:
-            for mode in ("snapshot", "dynamic"):
+            # a size the package was built for, and one it was not (an ultrawide: the theme is written for that size, the scene is scaled to it by GRUB)
+            for res, mode in (
+                ("1920x1080", "snapshot"),
+                ("1920x1080", "dynamic"),
+                ("3440x1440", "snapshot"),
+                ("3440x1440", "dynamic"),
+            ):
+                W, H = (int(v) for v in res.split("x"))
                 d = self.stick()
                 (d / "ISO" / "ubuntu-24.04.iso").write_bytes(b"")
                 rel = next(
@@ -752,34 +759,42 @@ class Server(unittest.TestCase):
                 st, png, _ = self.req(
                     "POST",
                     "/api/ventoy/preview",
-                    {"path": str(d), "file": rel, "res": "1920x1080", "scale": 1.0, "draft": draft},
+                    {"path": str(d), "file": rel, "res": res, "scale": 1.0, "draft": draft},
                     raw=True,
                 )
                 self.assertEqual(st, 200, png[:300])
                 shown = Image.open(io.BytesIO(png)).convert("RGB")
-                st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": draft, "res": "1920x1080"})
+                self.assertEqual(shown.size, (W, H))
+                st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": draft, "res": res})
                 self.assertEqual(st, 200, j)
                 self.assertTrue(self.events(j["job"])[-1]["ok"])
-                theme = d / "ventoy/themes/material_1920x1080"
+                theme = d / f"ventoy/themes/material_{res}"
+                text = (theme / "theme.txt").read_text()
                 rules = json.loads((d / "ventoy/ventoy.json").read_text())["menu_class"]
                 cls = next(r["class"] for r in rules if r["key"] in Path(rel).name)
                 real = Image.open(theme / f"icons/{cls}.png").convert("RGBA")
-                m = re.search(
-                    r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+)",
-                    (theme / "theme.txt").read_text(),
-                    re.S,
+                sizes = [(int(a), int(b)) for a, b in re.findall(r"icon_width = (\d+)\s+icon_height = (\d+)", text)]
+                self.assertIn((W, H), sizes, "the theme has GRUB draw the scene over the whole screen")
+                iw, ih = W, H
+                real = real.resize((iw, ih), Image.BICUBIC)  # what GRUB does with a scene of another size
+                m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+)", text, re.S)
+                logo = Image.open(theme / "machine-logo.png").convert("RGBA")
+                lx, ly = W // 2 + int(m[1]), H // 2 + int(m[2])
+                self.assertTrue(
+                    0 <= lx and lx + logo.width <= W and 0 <= ly and ly + logo.height <= H,
+                    f"{res}: the logo is on the screen, got {(lx, ly)}",
                 )
-                real.alpha_composite(
-                    Image.open(theme / "machine-logo.png").convert("RGBA"), (960 + int(m[1]), 540 + int(m[2]))
-                )
+                real.alpha_composite(logo, (lx, ly))
                 box = ImageChops.difference(shown, real.convert("RGB")).getbbox()
                 if mode == "snapshot":
-                    self.assertIsNone(box, "the preview is the written scene with its logo, to the pixel")
+                    self.assertIsNone(box, f"{res}: the preview is the written scene with its logo, to the pixel")
                 else:
                     self.assertIsNotNone(box, "the rows the stick will have are in the preview")
                     self.assertTrue(
-                        box[0] >= round(1920 * 0.47) - 2 and box[1] >= 100 and box[3] <= 110 + 7 * 88 + 10,
-                        f"and they are only where GRUB draws them, got {box}",
+                        box[0] >= round(W * 0.47) - 2
+                        and box[1] >= round(H * 0.09)
+                        and box[3] <= round(H * (110 + 7 * 88 + 10) / 1080),
+                        f"{res}: and they are only where GRUB draws them, got {box}",
                     )
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
