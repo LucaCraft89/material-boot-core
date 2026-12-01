@@ -601,7 +601,10 @@ class Server(unittest.TestCase):
                 return Image.open(io.BytesIO(png))
 
             a = shot({"STYLE": "list"})
-            self.assertEqual(a.size, (1152, 648))
+            self.assertEqual(a.size, (1152, 648), "1080p unless a size is asked for, whatever sizes the installed package was built for")
+            st, png, _ = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "3440x1440", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)
+            self.assertEqual(st, 200, "a size chosen on the page that the package was not built for is drawn too (the tool centres its scene)")
+            self.assertEqual(Image.open(io.BytesIO(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "auto", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)[1])).size, (960, 540))
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "full"}).tobytes(), "the style of the draft is drawn")
             ov = {"entries": [{"match": {"title": files[0]["name"]}, "name": "My Fedora"}]}
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}, ov=ov).tobytes(), "a name in the draft is drawn")

@@ -251,8 +251,8 @@ function ownLogoCard(c, set, io = { thumb: (st) => api.logoThumb(st), upload: (f
       h("button", { class: "btn", type: "button", onClick: () => pick.click() }, icon("upload"), on ? "Choose another picture" : "Choose a picture"),
       on ? h("button", { class: "btn text", type: "button", onClick: () => { c.LOGO_FILE = ""; touch(); render(); } }, icon("trash"), "Use the firmware's logo") : null,
       pick),
-    on ? field("How it is drawn", "A silhouette is a dark shape like the firmware's logo (from the picture's transparency, or its difference from the background colour). Full colour keeps the picture as it is.",
-      seg([["silhouette", "Silhouette"], ["colour", "Full colour"]], c.LOGO_STYLE || "silhouette", (x) => { set("LOGO_STYLE", x); render(); })) : null,
+    on ? h("div", { style: { marginTop: "16px" } }, field("How it is drawn", "A silhouette is a dark shape like the firmware's logo (from the picture's transparency, or its difference from the background colour). Full colour keeps the picture as it is.",
+      seg([["silhouette", "Silhouette"], ["colour", "Full colour"]], c.LOGO_STYLE || "silhouette", (x) => { set("LOGO_STYLE", x); render(); }))) : null,
   );
 }
 function vStyle(v) {
@@ -566,15 +566,15 @@ function vtSchedulePreview() {
   vtTimer = setTimeout(async () => {
     const img = document.getElementById("vt-pv");
     if (!img || !VT.draft) return;
-    const key = JSON.stringify([VT.draft, VT.sel, VT.path]);
+    const key = JSON.stringify([VT.draft, VT.sel, VT.path, VT.res]);
     if (key === vtKey && img.src) { img.parentNode.classList.remove("loading"); return; } // nothing changed since the last picture
     const n = ++vtN;
     img.parentNode.classList.add("loading");
     try {
-      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, scale: 0.8 });
+      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, res: VT.res || "auto", scale: 0.8 });
       if (n !== vtN || !document.body.contains(img)) { URL.revokeObjectURL(url); return; }
       vtKey = key;
-      img.onload = () => img.parentNode.classList.remove("loading");
+      img.onload = () => { img.parentNode.classList.remove("loading"); if (img.naturalHeight) img.parentNode.style.aspectRatio = img.naturalWidth + " / " + img.naturalHeight; }; // the frame takes the picture's own shape: nothing is cropped
       img.src = url;
     } catch (e) { if (n === vtN) { img.parentNode.classList.remove("loading"); toast("Preview failed: " + e.message); } }
   }, 250);

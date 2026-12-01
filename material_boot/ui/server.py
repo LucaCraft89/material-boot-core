@@ -758,10 +758,12 @@ def api_ventoy_preview(h, q, g):
     if req.get("file") and rel not in cmd_ventoy.scan(stick):
         return h.fail(400, "that image is not on the stick")
     gpkg = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")  # the GRUB package the tool draws from (where it installs, else the environment's)
-    avail = sorted(p.name for p in (gpkg / "res").iterdir()) if (gpkg / "res").is_dir() else []
-    if not avail:
-        return h.fail(500, "the theme package has no sizes to draw")
-    res = "1920x1080" if "1920x1080" in avail else avail[0]
+    if not (gpkg / "res").is_dir():
+        return h.fail(500, "the theme package is missing")
+    # The size drawn: the one chosen on the page, else 1080p. NOT the package's own first size: a package built for one ultrawide screen would give a 21:9 picture.
+    want = str(req.get("res", "auto"))
+    m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", want)
+    res = want if m and 320 <= int(m[1]) <= 7680 and 180 <= int(m[2]) <= 4320 else "1920x1080"
     scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
     import io
     import shutil
