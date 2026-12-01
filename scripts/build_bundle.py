@@ -13,7 +13,7 @@ A part's repository keeps its manifest in `material-boot-part.json` at its root 
 The build refuses a part whose manifest is not usable, so a bundle never holds a part that the installer would then refuse.
 
 The tree: install.sh, VERSION, BUNDLE.json (what is in it, from where, at which commit), SHA256SUMS, lib/material_boot, bin/material-boot, scripts/build_data.py,
-assets/, parts/<name>/ (the part's repository, with its manifest also as manifest.json).
+assets/, ui/ (the editor's launcher, helper, policy), parts/<name>/ (the part's repository, with its manifest also as manifest.json).
 """
 
 import gzip
@@ -63,6 +63,14 @@ def fetch(repo, ref, dest, work):
     return export(clone, dest)
 
 
+def core_commit():
+    """The commit this bundle's core was built from ('' when it is not a git checkout): the installer reinstalls a part whose build changed, even at the same version."""
+    try:
+        return run("git", "-C", ROOT, "rev-parse", "HEAD").decode().strip()
+    except Exception:
+        return ""
+
+
 def copy_core(stage):
     ign = shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(ROOT / "material_boot", stage / "lib/material_boot", ignore=ign)
@@ -74,6 +82,9 @@ def copy_core(stage):
     shutil.copy(ROOT / "bin/material-boot", stage / "bin/material-boot")
     for f in ("LICENSE", "THIRD_PARTY.md", "VERSION"):
         shutil.copy(ROOT / f, stage / f)
+    shutil.copytree(
+        ROOT / "packaging/ui", stage / "ui"
+    )  # the editor's launcher, helper and polkit policy (the ui part installs them)
     shutil.copy(ROOT / "packaging/bundle/install.sh", stage / "install.sh")
     os.chmod(stage / "install.sh", 0o755)
     os.chmod(stage / "bin/material-boot", 0o755)
@@ -169,7 +180,12 @@ def build(out, config, local, release=False, epoch=None):
         for name in sorted(cfg["parts"]):
             parts[name] = add_part(stage, name, cfg["parts"][name], local, release, Path(work))
     (stage / "BUNDLE.json").write_text(
-        json.dumps({"core": __version__, "plugin_api": CORE_API, "parts": parts}, indent=1, sort_keys=True) + "\n"
+        json.dumps(
+            {"core": __version__, "core_commit": core_commit(), "plugin_api": CORE_API, "parts": parts},
+            indent=1,
+            sort_keys=True,
+        )
+        + "\n"
     )
     checksums(stage)
     return tarball(stage, out, default_epoch() if epoch is None else epoch), stage

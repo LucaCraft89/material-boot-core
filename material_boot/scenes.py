@@ -64,9 +64,25 @@ def tux_logo(pkg, size):
     return im
 
 
-def machine_logo(pkg, size, src=None, fallback=True):
+def machine_logo(pkg, size, src=None, fallback=True, conf=None, custom_only=False):
     """The firmware (BGRT) logo as the theme shows it (a dark silhouette), for the PREVIEWS: on a real menu GRUB draws it from machine-logo.png,
-    so it is never baked into a scene. When the firmware has no usable logo: the Linux penguin (fallback=True) or None. Uses material_boot.bgrt_logo."""
+    so it is never baked into a scene. When the firmware has no usable logo: the Linux penguin (fallback=True) or None. Uses material_boot.bgrt_logo.
+    With `conf` (the shared settings) naming a logo of your own (LOGO_FILE) that file comes first, drawn as LOGO_STYLE says (see material_boot.logo);
+    a missing or unreadable file falls through to the firmware's (custom_only: to None)."""
+    if conf and conf.get("LOGO_FILE"):
+        from . import conf as mod_conf
+        from . import logo as mod_logo
+
+        try:
+            p = Path(mod_conf.logo_file(conf["LOGO_FILE"]))
+            if p.is_file() and p.stat().st_size <= mod_logo.MAX_BYTES:
+                im = mod_logo.render(p, size, conf.get("LOGO_STYLE", "silhouette"))
+                if im is not None:
+                    return im
+        except Exception:  # a broken picture must never stop a build or a preview: the firmware's logo comes instead
+            pass
+    if custom_only:
+        return None
     # the firmware-logo code is a module of this package now (material-grub shipped it as bin/bgrt-logo.py)
     from . import bgrt_logo as mod
 

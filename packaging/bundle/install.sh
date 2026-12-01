@@ -10,6 +10,8 @@
 # This file only finds a Python 3.9+ and checks the bundle; the installer is material_boot/installer.py (docs/installer.md).
 #   --no-verify   skip the SHA256SUMS check          (everything else is the installer's own)
 set -eu
+# do not leave root-owned bytecode (__pycache__) in the bundle folder: it could then not be removed without sudo
+PYTHONDONTWRITEBYTECODE=1; export PYTHONDONTWRITEBYTECODE
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 verify=1; need_root=1

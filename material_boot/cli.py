@@ -2,10 +2,11 @@
 
     material-boot                       a menu of everything below (a terminal UI)
     material-boot core <command> ...    the settings and tools of the whole system (material_boot/commands.py): conf, colour, overrides, apply, doctor, parts
-    material-boot <part> <command> ...  an installed part: grub, plymouth, gui, ... (docs/plugins.md); a part that is not installed has no module
+    material-boot <part> <command> ...  an installed part: grub, plymouth, ... (docs/plugins.md); a part that is not installed has no module
+    material-boot ui                    the editor in your browser: every setting of every part
     material-boot help | version | menu
 
-Only help, version and menu are top-level words: they must work with nothing installed. Everything else belongs to a module, so the dispatcher has no
+Only help, version, menu and ui are top-level words: they must work with nothing installed. Everything else belongs to a module, so the dispatcher has no
 special cases: `core` is just the module that is always there.
 """
 
@@ -18,12 +19,11 @@ from pathlib import Path
 from . import CORE_API, __version__, plugins
 
 PROG = "material-boot"
-TOP = ("help", "version", "menu")
+TOP = ("help", "version", "menu", "ui")
 # Parts that are known by name, so that asking for one that is not installed gets an answer instead of "unknown command": name -> (what it is, package).
 KNOWN_PARTS = {
     "grub": ("the GRUB theme", "material-grub"),
     "plymouth": ("the Plymouth boot splash", "material-plymouth"),
-    "gui": ("the graphical editor", "material-grub-gui"),
 }
 
 
@@ -85,12 +85,37 @@ def c_version(argv):
 
 
 def c_help(argv):
-    from . import commands
+    """`material-boot help` (everything), `help core install`, `help ui`, `help grub` (a part's own commands)."""
+    from . import commands, help
 
+    if argv:
+        topic = argv[1:] if argv[0] == "core" else argv
+        if argv[0] == "core" and topic:
+            name = commands.ALIASES.get(topic[0], topic[0])
+            if name in commands.COMMANDS:
+                if name == "install":
+                    from . import installer
+
+                    say(help.install_text(installer.available_parts(None)))
+                else:
+                    say(help.command_text(name))
+                return 0
+        elif argv[0] == "ui":
+            say(help.command_text("ui"))
+            return 0
+        elif plugins.find(argv[0]):
+            p = plugins.find(argv[0])
+            say(f"{PROG} {p.name}: {p.title}" + (f"\n\n{p.summary}" if p.summary else "") + "\n")
+            for c, text in p.commands.items():
+                say(f"  {PROG} {p.name} {c:<12}{text}")
+            say(f"\n{PROG} {p.name} <command> --help   the options of one command")
+            return 0
+        say(f"{PROG}: no help for '{' '.join(argv)}' (try: {PROG} help)")
+        return 2
     say("\n".join((__doc__ or "").strip("\n").split("\n")[1:]).split("Only help, version")[0].strip("\n"))
-    say("\nCore commands:")
+    say("\nCore commands (each has --help with its options and examples):")
     for name, (_fn, text) in commands.COMMANDS.items():
-        say(f"  {PROG} core {name:<10}{text}")
+        say(f"  {PROG} core {name:<11}{text}")
     found = plugins.discover()
     if found:
         say("\nParts installed:")
@@ -102,6 +127,7 @@ def c_help(argv):
             )
             for c, text in p.commands.items():
                 say(f"      {c:<12}{text}")
+    say(f"\nMore: {PROG} help core install | {PROG} help ui | {PROG} help <part>   (and `man material-boot`)")
     return 0
 
 
@@ -111,6 +137,9 @@ def c_part(name, argv):
 
     p = plugins.find(name)
     if p is None:
+        if name == "gui":
+            say(f"{PROG}: the editor is now one command for every part:  {PROG} ui")
+            return 2
         if name in KNOWN_PARTS:
             what, pkg = KNOWN_PARTS[name]
             say(f"{PROG}: {what} is a part and it is not installed (package: {pkg}).")
@@ -139,6 +168,10 @@ def main(argv=None):
         return c_help(rest)
     if cmd in ("-V", "--version", "version"):
         return c_version(rest)
+    if cmd == "ui":
+        from .ui import command
+
+        return command.main(rest)
     if cmd == "core":
         from . import commands
 
@@ -146,5 +179,18 @@ def main(argv=None):
     return c_part(cmd, rest) or 0
 
 
+def main_quiet(argv=None):
+    """`material-boot version | head -1`: a reader that closes the pipe is not an error (no traceback, the status of a SIGPIPE'd program)."""
+    try:
+        code = main(argv)
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        os.dup2(
+            os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno()
+        )  # so the flush at exit has nowhere to fail either
+        return 141
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main_quiet())

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import __version__, coreinstall, detect, migrate, plugins, state, tui
+from . import __version__, coreinstall, detect, help, migrate, plugins, progress, state, tui, uipart
 from . import conf as mgconf
 from . import overrides as mgoverrides
 from . import seeds as mgseeds
@@ -56,6 +56,8 @@ def parse_args(argv, parts=()):
         keep_build=False,
         help=False,
         tui=None,  # True: --tui (the screen even on an update), False: --no-tui
+        verbose=0,  # -v: the details of every part
+        quiet=False,  # -q: warnings, errors and the result
         root="",
         bundle=None,
         json=False,
@@ -102,6 +104,10 @@ def parse_args(argv, parts=()):
             o.yes = True
         elif flag in ("--tui", "--no-tui"):
             o.tui = flag == "--tui"
+        elif a in ("-v", "--verbose"):
+            o.verbose += 1
+        elif a in ("-q", "--quiet"):
+            o.quiet = True
         elif flag in FLAG_ATTR:
             setattr(o, FLAG_ATTR[flag], True)
         elif flag == "--style":
@@ -257,19 +263,68 @@ class Installer:
         self.how = how or ("package" if o.from_package else "immutable" if self.layout == "immutable" else "source")
         self.t0 = time.time()
         self.results = []  # (part name, "installed" | "failed" | "removed" | "unchanged", detail)
+        level = (
+            progress.LEVEL_QUIET
+            if getattr(o, "quiet", False)
+            else progress.LEVEL_VERBOSE
+            if getattr(o, "verbose", 0)
+            else progress.LEVEL_NORMAL
+        )
+        tty = bool(say is print and not o.json and sys.stdout.isatty())
+        self.log = self.open_log()
+        self.view = progress.View(
+            write=say,
+            verbosity=level,
+            tty=tty,
+            log=self.log,
+            utf8="utf" in (getattr(sys.stdout, "encoding", "") or "").lower(),
+        )
 
     # -- output
     def emit(self, event, **kw):
         if self.emit_:
             self.emit_(event, t=round(time.time() - self.t0, 1), **kw)
 
-    def say(self, text="", event="info"):
-        self.say_(text)
+    def event(self, part, ev):
+        """What a part reports while it works: drawn by the one view (text mode) and passed on in the --progress json stream."""
+        fields = ev if isinstance(ev, dict) else {"text": str(ev)}
+        if not self.o.json:
+            self.view.handle(ev)
+        self.emit(
+            fields.get("event", "info"),
+            part=part,
+            **{
+                k: v for k, v in fields.items() if k not in ("event", "t", "part")
+            },  # a part's program may have its own `t`
+        )
+
+    def say(self, text="", event="info", always=False):
+        if self.view.verbosity > progress.LEVEL_QUIET or event in ("warn", "error") or always:
+            self.say_(text)
+        if self.log:
+            try:
+                self.log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {event:<7} {text}\n")
+            except (OSError, ValueError):
+                self.log = None
         self.emit(event, text=text)
 
     def step(self, text):
-        self.say_(f"\n== {text}")
+        self.view.heading(text)
         self.emit("step", text=text)
+
+    def open_log(self):
+        """The log of every event of a run, details included (/var/log/material-boot/install.log, under the root of a staged run); None when it cannot be written."""
+        o = self.o
+        if o.dry_run:
+            return None
+        path = Path(self.root or "/") / "var/log/material-boot/install.log"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            f = open(path, "a", encoding="utf-8")
+            f.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} material-boot {__version__} ---\n")
+            return f
+        except OSError:
+            return None
 
     # -- paths
     def conf_path(self):
@@ -277,6 +332,18 @@ class Installer:
 
     def overrides_path(self):
         return Path(self.root) / "etc/material-grub/overrides.json" if self.root else mgoverrides.path()
+
+    def ask_person(self, text):
+        """A yes/no question from a part in the middle of its work (True: yes). Only a person at a terminal can answer: a script, a pipe, `--yes` and a JSON run get
+        False at once (a part that needs consent reads `ctx.yes` first). The progress line is taken off the screen while the question is there."""
+        o = self.o
+        if o.yes or o.json or o.from_package or o.dry_run or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            return False
+        with self.view.paused():
+            try:
+                return self.ask(f"\n{text} [Y/n] ").strip().lower() not in ("n", "no")
+            except EOFError:
+                return False
 
     def ctx(self, part=None, dry=None):
         o = self.o
@@ -290,20 +357,7 @@ class Installer:
             root=self.root,
             dry_run=o.dry_run if dry is None else dry,
             yes=o.yes or o.json or o.from_package,
-            progress=lambda ev, n=part.name if part else None: self.emit(
-                ev.get("event", "info") if isinstance(ev, dict) else "info",
-                part=n,
-                **{
-                    k: v
-                    for k, v in (ev if isinstance(ev, dict) else {"text": str(ev)}).items()
-                    if k
-                    not in (
-                        "event",
-                        "t",
-                        "part",
-                    )  # the installer's own (time, which part): a part's program may have its own `t`
-                },
-            ),
+            progress=lambda ev, n=part.name if part else None: self.event(n, ev),
             options=(o.part_opts.get(part.name, {}) if part else {}),
             conf=mgconf.load_conf(str(self.conf_path())),
             backup_dir=getattr(self, "backup", None),
@@ -312,6 +366,7 @@ class Installer:
             how=self.how,
             source=self.o.bundle,
             json=bool(o.json),
+            ask=self.ask_person,
         )
 
     # -- the stages
@@ -343,6 +398,7 @@ class Installer:
     def existing(self):
         """Print one notice for everything that is already there, apply the policy, ask. Returns True to go on."""
         found = self.detect_all()
+        self.found = found  # install() leaves a part alone when it is up to date
         if all(f.kind == "none" for f in found.values()):
             return True
         self.step("Existing install")
@@ -374,28 +430,50 @@ class Installer:
         self.say("nothing changed")
         return False
 
+    look_changed = False
+
     def write_look(self):
-        """The shared look, once, before any part runs: the conf keys and the seed colour."""
+        """The shared look, once, before any part runs: the conf keys and the seed colour. Only what differs from what is set now is shown and written, and
+        `look_changed` tells install() whether the parts have anything to re-render."""
         o = self.o
         if not (o.look or o.seed_mode):
             return True
+        now = mgconf.load_conf(str(self.conf_path()))
+        changed_keys = {k: v for k, v in o.look.items() if now.get(k) != v}
+        ov, _ = mgoverrides.load(self.overrides_path())
+        seed_now = ov.get("seed") or {}
+        new_color = o.seed or seed_now.get("color")
+        seed_changed = bool(
+            o.seed_mode
+            and (
+                seed_now.get("mode") != o.seed_mode
+                or (o.seed_mode == "single" and str(seed_now.get("color", "")).upper() != str(new_color).upper())
+            )
+        )
+        self.look_changed = bool(changed_keys or seed_changed)
+        if not self.look_changed:
+            return True  # nothing differs from what is set: nothing is written, and nothing needs re-rendering
         self.step("The look (shared by every part)")
-        for k, v in o.look.items():
-            self.say(f"  {k}={v}")
-        if o.seed_mode:
+        for k, v in changed_keys.items():
+            self.say(f"  {k}={v}" + (f"  (was {now.get(k)})" if now.get(k) not in (None, "") else ""))
+        if seed_changed:
             self.say(
-                f"  colours: {'one seed colour ' + o.seed if o.seed_mode == 'single' and o.seed else 'every entry its own colour' if o.seed_mode == 'multi' else 'one seed colour'}"
+                f"  colours: {'one seed colour ' + str(new_color) if o.seed_mode == 'single' else 'every entry its own colour'}"
+                + (
+                    f"  (was {'one seed colour ' + str(seed_now.get('color')) if seed_now.get('mode') == 'single' else 'every entry its own colour'})"
+                    if seed_now.get("mode")
+                    else ""
+                )
             )
         if o.dry_run:
             return True
         try:
-            if o.look:
+            if changed_keys:
                 self.conf_path().parent.mkdir(parents=True, exist_ok=True)
-                mgconf.write_conf(self.conf_path(), o.look)
-            if o.seed_mode:
+                mgconf.write_conf(self.conf_path(), changed_keys)
+            if seed_changed:
                 p = self.overrides_path()
-                ov, _ = mgoverrides.load(p)
-                ov["seed"] = {"mode": o.seed_mode, "color": o.seed or ov["seed"]["color"]}
+                ov["seed"] = {"mode": o.seed_mode, "color": new_color or ov["seed"]["color"]}
                 mgoverrides.save(ov, p)
         except (OSError, ValueError) as e:
             self.say(f"cannot write the look: {e}", "error")
@@ -428,11 +506,38 @@ class Installer:
                     return False
         return True
 
+    def bundle_commit(self, name):
+        """The commit the bundle built this part (or the core) from, or '' when the bundle does not say (a package, an old bundle)."""
+        b = self.o.bundle or os.environ.get("MATERIAL_BUNDLE")
+        try:
+            data = json.loads((Path(b) / "BUNDLE.json").read_text()) if b else {}
+        except (OSError, ValueError):
+            return ""
+        if name == "core":
+            return str(data.get("core_commit") or "")
+        return str(((data.get("parts") or {}).get(name) or {}).get("commit") or "")
+
+    def build_changed(self, part):
+        """True when this bundle's build of `part` is not the one that is installed (same version, other commit). Not knowing either commit is no change."""
+        new = self.bundle_commit(part.name)
+        if not new:
+            return False
+        old = ((state.read(self.root) or {}).get("commits") or {}).get(part.name)
+        return old != new
+
     def record(self, part):
         st = state.read(self.root) or {}
         entry = (st.get("parts") or {}).get(part.name)
         new = dict(entry, version=part.version) if isinstance(entry, dict) else part.version
-        state.record(self.root, __version__, self.how, self.layout, parts={part.name: new})
+        commit = self.bundle_commit(part.name)
+        state.record(
+            self.root,
+            __version__,
+            self.how,
+            self.layout,
+            parts={part.name: new},
+            commits={part.name: commit} if commit else None,
+        )
 
     def forget(self, part):
         st = state.read(self.root)
@@ -443,6 +548,15 @@ class Installer:
     def install(self):
         for idx, p in enumerate(self.parts):
             self.step(f"{p.title} {p.version}")
+            if getattr(self, "found", {}).get(p.name) and self.found[p.name].kind == "same" and self.build_changed(p):
+                self.say(
+                    "  the same version, but another build of it (the bundle's commit is not the installed one): installing it again"
+                )
+            if self.up_to_date(p):
+                self.say("  already installed at this version: nothing to do (--force installs it again)")
+                self.results.append((p.name, "unchanged", "up to date"))
+                self.emit("ok", text=f"{p.title} {p.version} is up to date", part=p.name)
+                continue
             r = plugins.call_hook(p, "install", self.ctx(p)) if "install" in p.hooks else None
             if r is None:
                 self.say(f"{p.name} has no install step: nothing to do")
@@ -472,6 +586,23 @@ class Installer:
             self.results.append((p.name, "installed" if value.get("changed", True) else "unchanged", ""))
             self.emit("ok", text=f"{p.title} {p.version} installed", part=p.name)
         return True
+
+    def up_to_date(self, p):
+        """True when installing `p` would change nothing: it is installed at this very version, nothing of it is missing, and neither the look nor an option of
+        its own asks for another render. (A package run, `--force` and a part that is not installed are never skipped.)"""
+        f = getattr(self, "found", {}).get(p.name)
+        o = self.o
+        return bool(
+            f
+            and f.kind == "same"
+            and not f.missing
+            and not o.force
+            and not self.build_changed(p)
+            and not self.look_changed
+            and not o.part_opts.get(p.name)
+            and self.how == "source"
+            and not f.how.startswith("package")
+        )
 
     def uninstall(self):
         ok = True
@@ -513,10 +644,12 @@ class Installer:
         self.say(
             "\n" + (". ".join(x.capitalize() for x in parts) + "." if parts else "Nothing to do."),
             "ok" if ok else "error",
+            always=True,  # the result of a run is shown with -q too
         )
         if not ok and "failed" in by:
             self.say(
-                "Parts that were installed stay installed; a failed part rolled itself back. Run again to retry the rest."
+                "Parts that were installed stay installed; a failed part rolled itself back. Run again to retry the rest.",
+                always=True,
             )
         if ok and by.get("installed") and not self.o.dry_run and not self.o.json and not self.o.uninstall:
             self.say("\nMore customisation, any time:")
@@ -524,6 +657,17 @@ class Installer:
                 self.say("  " + ln)
 
     def run(self):
+        try:
+            return self._run()
+        finally:
+            self.view.close()  # ends a step that is still running and stops the clock
+            if self.log:
+                try:
+                    self.log.close()
+                except OSError:
+                    pass
+
+    def _run(self):
         o = self.o
         self.emit("step", text="Checking the system")
         if not self.check_layouts():
@@ -548,11 +692,18 @@ class Installer:
         return 0 if ok else 1
 
 
+def leftover_lines(root=""):
+    """What an install of 1.1 or older left that this version replaces (the `material-grub` command, the old editor): sentences, empty when there is none."""
+    ctx = migrate.context(root=root)
+    return [x for x in migrate.OldInstall().plan(ctx)]
+
+
 # ---------------------------------------------------------------- the command
 def available_parts(bundle=None):
     """Every part that can be installed: the bundle's (when there is one) and the installed ones; a bundle's record wins, it is the version to install."""
     found = {p.name: p for p in plugins.discover()}
     found["core"] = coreinstall.part()  # the core is a part like the others, and the first
+    found["ui"] = uipart.part(layout=system_layout())  # the editor's launcher: the core's, on by default on a desktop
     for p in plugins.discover_bundle(bundle) if bundle else []:
         found[p.name] = p
     return [found[k] for k in sorted(found)]
@@ -562,7 +713,7 @@ def usage():
     return (
         "usage: material-boot core install [--with PART]... [--without PART]... [--only PART] [--yes] [--dry-run] [--force] [--from-package]\n"
         "           [--root DIR] [--bundle DIR] [--progress json] [--uninstall]\n"
-        "           [--tui | --no-tui] [--style S] [--scheme dark|light] [--seed #RRGGBB] [--seed-mode multi|single] [--[no-]cookie] [--[no-]logo] [--[no-]hints]\n"
+        "           [-v | -q] [--tui | --no-tui] [--style S] [--scheme dark|light] [--seed #RRGGBB] [--seed-mode multi|single] [--[no-]cookie] [--[no-]logo] [--[no-]hints]\n"
         "           [part options: --<part>-<name>, or --<name> when only one chosen part declares it]\n"
     )
 
@@ -583,13 +734,7 @@ def main(argv, say=print, ask=None):
     parts = available_parts(bundle)
     o, errors = parse_args(argv, parts)
     if o.help:
-        say(
-            usage()
-            + "\nparts: "
-            + (", ".join(p.name for p in parts) or "none")
-            + "\n"
-            + "".join(f"  --{p.name}-{x['name']:<16}{x['summary']}\n" for p in parts for x in p.options)
-        )
+        say(help.install_text(parts))
         return 0
     # installed = a manifest in a plugin directory, or a part the state record knows (a half-removed part still counts: it has to be repaired or removed)
     installed = {p.name for p in plugins.discover()} | set((state.read(o.root) or {}).get("parts") or {})
@@ -597,7 +742,18 @@ def main(argv, say=print, ask=None):
         p.name for p in parts
     }  # a name in the state record that no part provides is not installable (see select)
     if not errors and tui.wanted(o):
-        if not tui.run(parts, installed, o, say=say, inp=ask or input, record=(state.read(o.root) or {}).get("parts")):
+        cur_conf = mgconf.load_conf(str(Path(o.root) / "etc/material-grub.conf") if o.root else None)
+        cur_ov, _ = mgoverrides.load(Path(o.root) / "etc/material-grub/overrides.json" if o.root else None)
+        if not tui.run(
+            parts,
+            installed,
+            o,
+            say=say,
+            inp=ask or input,
+            record=(state.read(o.root) or {}).get("parts"),
+            current={"conf": cur_conf, "seed": (cur_ov or {}).get("seed")},
+            leftovers=leftover_lines(o.root),
+        ):
             return 1
     chosen, notes, serr = select(parts, installed, o)
     errors += serr
