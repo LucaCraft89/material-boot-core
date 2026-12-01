@@ -60,6 +60,20 @@ PROVENANCE = [
     ),
 ]
 
+# Definitions that were moved as they were and have been changed on purpose since. Each must still differ from the original (a line that no longer does is stale
+# and fails), and says why. Everything else in PROVENANCE stays equal to the original.
+ADAPTED = {
+    ("material_boot/conf.py", "CONF_DEFAULTS"): "1.2.0: the settings LOGO_FILE and LOGO_STYLE (a logo of your own)",
+    ("material_boot/conf.py", "CONF_CHOICES"): "1.2.0: the choices of LOGO_STYLE",
+    ("material_boot/conf.py", "load_conf"): "1.2.0: LOGO_FILE is read only as '' or the logo path of the system",
+    ("material_boot/conf.py", "_conf_ok"): "1.2.0: LOGO_FILE accepts only '' or the logo path of the system",
+    ("material_boot/presets.py", "CONF_KEYS"): "1.2.0: a preset carries LOGO_STYLE too",
+    (
+        "material_boot/state.py",
+        "record",
+    ): "1.2.0: the commits a part was built from are recorded (a different commit is a different build)",
+}
+
 
 def definitions(tree):
     """{name: dump of the node} for the top-level functions, classes and plain assignments."""
@@ -88,6 +102,11 @@ class Provenance(unittest.TestCase):
                 for n in names:
                     self.assertIn(n, da, f"{n} is not defined in {core_file}")
                     self.assertIn(n, db, f"{n} is not defined in {orig_file}")
+                    if (core_file, n) in ADAPTED:
+                        self.assertNotEqual(
+                            da[n], db[n], f"{n} is listed in ADAPTED but equals the original: remove it from the list"
+                        )
+                        continue
                     self.assertEqual(da[n], db[n], f"{n} differs from the original")
 
 
