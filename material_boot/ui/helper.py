@@ -122,7 +122,9 @@ def check_icon(name, raw):
 def backup():
     base = "gui-" + time.strftime("%Y%m%d-%H%M%S")
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    for n in range(100):  # two applies in the same second must not share a folder: the second would restore the first one's files
+    for n in range(
+        100
+    ):  # two applies in the same second must not share a folder: the second would restore the first one's files
         d = BACKUPS / (base if n == 0 else f"{base}-{n}")
         try:
             d.mkdir()
@@ -226,7 +228,9 @@ def verb_apply(req):
             LOGO.parent.mkdir(parents=True, exist_ok=True)
             LOGO.write_bytes(logo)
             LOGO.chmod(0o644)
-        elif conf.get("LOGO_FILE") == "" and LOGO.exists():  # the logo of your own was taken out: the picture goes with it
+        elif (
+            conf.get("LOGO_FILE") == "" and LOGO.exists()
+        ):  # the logo of your own was taken out: the picture goes with it
             LOGO.unlink()
         mgoverrides.save(ov, OVERRIDES)
         if conf:

@@ -76,7 +76,9 @@ def record(root, version, how, layout, parts=None, now=None, previous=None, comm
     merged = dict(old.get("parts") or {})
     merged.update(parts or {})
     data["parts"] = merged
-    if commits:  # the build each part was installed from (a bundle names it): the same version of another build is a change
+    if (
+        commits
+    ):  # the build each part was installed from (a bundle names it): the same version of another build is a change
         data["commits"] = {**(old.get("commits") or {}), **commits}
     stamp = now or time.strftime("%Y-%m-%dT%H:%M:%S%z")
     data["installed_at"] = stamp

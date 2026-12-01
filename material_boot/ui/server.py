@@ -96,7 +96,9 @@ class App:
         self.last_ping = time.time()
         self.staging = cache_dir() / "icons"
         self.staging.mkdir(parents=True, exist_ok=True)
-        self.logo_staged = cache_dir() / "logo.png"  # the picture uploaded in this session (already decoded and encoded again), not yet applied
+        self.logo_staged = (
+            cache_dir() / "logo.png"
+        )  # the picture uploaded in this session (already decoded and encoded again), not yet applied
         self.logo_staged.unlink(missing_ok=True)
         self.previewer = None
         self.vt_cache = {}  # the last scratch theme of the Ventoy preview
@@ -234,7 +236,9 @@ class App:
             if ic.startswith("file:") and (self.staging / ic[5:]).is_file():
                 icons[ic[5:]] = base64.b64encode((self.staging / ic[5:]).read_bytes()).decode()
         logo = None
-        if clean["conf"].get("LOGO_FILE") and self.logo_staged.is_file():  # only a picture staged in this session is sent; an installed one stays as it is
+        if (
+            clean["conf"].get("LOGO_FILE") and self.logo_staged.is_file()
+        ):  # only a picture staged in this session is sent; an installed one stays as it is
             logo = base64.b64encode(self.logo_staged.read_bytes()).decode()
         return {
             "verb": "apply",
@@ -757,12 +761,18 @@ def api_ventoy_preview(h, q, g):
     if errs:
         return h.fail(400, "; ".join(errs))
     conf = (req.get("draft") or {}).get("conf", {})
-    if not isinstance(conf, dict) or any(k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
+    if not isinstance(conf, dict) or any(
+        k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()
+    ):
         return h.fail(400, "the options are not valid")
-    rel = req.get("file", "") or "ISO/Fedora-Workstation-44.iso"  # no image on the stick yet: a sample name shows the look
+    rel = (
+        req.get("file", "") or "ISO/Fedora-Workstation-44.iso"
+    )  # no image on the stick yet: a sample name shows the look
     if req.get("file") and rel not in cmd_ventoy.scan(stick):
         return h.fail(400, "that image is not on the stick")
-    gpkg = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")  # the GRUB package the tool draws from (where it installs, else the environment's)
+    gpkg = Path(
+        os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub"
+    )  # the GRUB package the tool draws from (where it installs, else the environment's)
     if not (gpkg / "res").is_dir():
         return h.fail(500, "the theme package is missing")
     # The size drawn: the one chosen on the page, else the first size "Automatic" writes (the display's own when the package was built for it), so the picture is
@@ -774,7 +784,11 @@ def api_ventoy_preview(h, q, g):
     scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
     names = cmd_ventoy.scan(stick)
     if rel not in names:  # a sample (no image on the stick yet)
-        names = [rel, "ISO/ubuntu-24.04.iso", "ISO/debian-12.iso", "ISO/archlinux.iso", "ISO/Win11_x64.iso"] if not names else names
+        names = (
+            [rel, "ISO/ubuntu-24.04.iso", "ISO/debian-12.iso", "ISO/archlinux.iso", "ISO/Win11_x64.iso"]
+            if not names
+            else names
+        )
     import io
 
     from PIL import Image
@@ -785,10 +799,21 @@ def api_ventoy_preview(h, q, g):
     try:
         with h.app.vt_lock:  # one drawing at a time: the scratch theme of the last one is kept for the next
             im = ventoy_preview.render(
-                stick=stick, rel=rel, names=names, draft=draft, conf=conf, res=res, gpkg=gpkg, cv=cmd_ventoy, mgrub=mgrub,
-                mgoverrides=mgoverrides, core_pkg=PKG, scenes_mod=mgscenes,
+                stick=stick,
+                rel=rel,
+                names=names,
+                draft=draft,
+                conf=conf,
+                res=res,
+                gpkg=gpkg,
+                cv=cmd_ventoy,
+                mgrub=mgrub,
+                mgoverrides=mgoverrides,
+                core_pkg=PKG,
+                scenes_mod=mgscenes,
                 tool=mgpaths.use_grub_modules() / "material-grub-ventoy",
-                env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)}, cache=h.app.vt_cache,
+                env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)},
+                cache=h.app.vt_cache,
             )
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         return h.fail(500, str(e))
@@ -810,11 +835,15 @@ def api_ventoy_apply(h, q, g):
     if errs:
         return h.fail(400, "; ".join(errs))
     conf = (req.get("draft") or {}).get("conf", {})
-    if not isinstance(conf, dict) or any(k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()):
+    if not isinstance(conf, dict) or any(
+        k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()
+    ):
         return h.fail(400, "the options are not valid")
     if conf.get("LOGO_FILE") and not (stick / cmd_ventoy.LOGOFILE).is_file():
         return h.fail(400, "the settings name a logo of your own, but none is on the stick: choose a picture first")
-    res = str(req.get("res", "auto"))  # auto: the common sizes and this screen's, the display decides at boot; basic: one plain theme for any screen
+    res = str(
+        req.get("res", "auto")
+    )  # auto: the common sizes and this screen's, the display decides at boot; basic: one plain theme for any screen
     if res not in ("auto", "basic") and not re.fullmatch(r"\d{3,5}x\d{3,5}(,\d{3,5}x\d{3,5})*", res):
         return h.fail(400, "bad resolution")
 
@@ -878,7 +907,9 @@ def api_plymouth_preview(h, q, g):
     try:
         mgplymouth.parse_size(size)
         spec = {} if (req.get("moving") is True and screen == "boot") else None
-        png = mgplymouth.still(draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging), spec_out=spec, logo=h.app.logo_file())
+        png = mgplymouth.still(
+            draft, screen, size, icon_dirs=(cfg_icons(), h.app.staging), spec_out=spec, logo=h.app.logo_file()
+        )
     except ValueError as e:
         return h.fail(400, str(e))
     except RuntimeError as e:

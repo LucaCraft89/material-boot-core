@@ -3,9 +3,9 @@ real helper (as a normal user, in a scratch root, with a fake `material-boot` co
 
 import http.client
 import io
-import re
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -319,7 +319,9 @@ class Server(unittest.TestCase):
         self.assertEqual(self.req("GET", "/api/logo")[0], 404)
         svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
         for bad in (svg, b"", b"junk", b"x" * (3 * 1024 * 1024)):
-            self.assertEqual(self.req("POST", "/api/logo", bad, headers={"Content-Type": "application/octet-stream"})[0], 400)
+            self.assertEqual(
+                self.req("POST", "/api/logo", bad, headers={"Content-Type": "application/octet-stream"})[0], 400
+            )
         self.assertEqual(self.req("GET", "/api/logo")[0], 404, "a refused picture is not kept")
         st, d, _ = self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
         self.assertEqual((st, d), (200, {"ok": True}))
@@ -364,19 +366,42 @@ class Server(unittest.TestCase):
         lp.unlink(missing_ok=True)
         env = dict(os.environ)
         for name, payload in (("svg", b"<svg><script/></svg>"), ("junk", b"junk")):
-            req = {"verb": "apply", "conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}, "logo": base64.b64encode(payload).decode()}
-            r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+            req = {
+                "verb": "apply",
+                "conf": {"LOGO_FILE": mgconf.LOGO_PATH},
+                "overrides": {},
+                "logo": base64.b64encode(payload).decode(),
+            }
+            r = subprocess.run(
+                [sys.executable, "-m", "material_boot.ui.helper"],
+                input=json.dumps(req),
+                capture_output=True,
+                text=True,
+                env=env,
+            )
             self.assertNotEqual(r.returncode, 0, name)
             self.assertIn("the logo", r.stdout, name)
             self.assertFalse(lp.exists(), name)
         # a conf that names a logo nobody sent and nobody installed is refused
         req = {"verb": "apply", "conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}
-        r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+        r = subprocess.run(
+            [sys.executable, "-m", "material_boot.ui.helper"],
+            input=json.dumps(req),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("none was sent", r.stdout)
         # another path is not a setting at all
         req = {"verb": "apply", "conf": {"LOGO_FILE": "/etc/shadow"}, "overrides": {}}
-        r = subprocess.run([sys.executable, "-m", "material_boot.ui.helper"], input=json.dumps(req), capture_output=True, text=True, env=env)
+        r = subprocess.run(
+            [sys.executable, "-m", "material_boot.ui.helper"],
+            input=json.dumps(req),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
         self.assertIn("not allowed", r.stdout)
 
     def test_a_failed_apply_puts_the_old_logo_back(self):
@@ -390,7 +415,9 @@ class Server(unittest.TestCase):
         self.req("POST", "/api/logo", self.png((200, 10, 10, 255)), headers={"Content-Type": "image/png"})
         os.environ["FAKE_APPLY_RC"] = "1"
         try:
-            st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}})
+            st, d, _ = self.req(
+                "POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}}
+            )
             ev = self.events(d["job"])
         finally:
             del os.environ["FAKE_APPLY_RC"]
@@ -407,7 +434,9 @@ class Server(unittest.TestCase):
         self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
         os.environ["FAKE_APPLY_RC"] = "1"
         try:
-            st, d, _ = self.req("POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}})
+            st, d, _ = self.req(
+                "POST", "/api/apply", {"draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}}
+            )
             ev = self.events(d["job"])
         finally:
             del os.environ["FAKE_APPLY_RC"]
@@ -419,7 +448,9 @@ class Server(unittest.TestCase):
 
         self.req("POST", "/api/logo", self.png(), headers={"Content-Type": "image/png"})
         draft = {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}
-        st, png, _ = self.req("POST", "/api/plymouth/preview", {"draft": draft, "screen": "boot", "size": "640x360"}, raw=True)
+        st, png, _ = self.req(
+            "POST", "/api/plymouth/preview", {"draft": draft, "screen": "boot", "size": "640x360"}, raw=True
+        )
         self.assertEqual(st, 200)
         from PIL import Image
 
@@ -488,7 +519,11 @@ class Server(unittest.TestCase):
         body = {"draft": draft, "screen": "boot", "size": "640x360", "moving": True}
         st, d, _ = self.req("POST", "/api/plymouth/preview", body)
         self.assertEqual(st, 200, d)
-        self.assertEqual(d["indicator"], {"ring": 1, "L": 100.0, "noind": True}, "the part was asked for no indicator and for its numbers")
+        self.assertEqual(
+            d["indicator"],
+            {"ring": 1, "L": 100.0, "noind": True},
+            "the part was asked for no indicator and for its numbers",
+        )
         from PIL import Image
 
         self.assertEqual(Image.open(io.BytesIO(base64.b64decode(d["png"]))).size, (640, 360))
@@ -568,11 +603,20 @@ class Server(unittest.TestCase):
         q = f"?path={d}"
         self.assertEqual(self.req("GET", "/api/ventoy/logo" + q)[0], 404)
         for bad in (b"<svg><script/></svg>", b"", b"junk"):
-            self.assertEqual(self.req("POST", "/api/ventoy/logo" + q, bad, headers={"Content-Type": "application/octet-stream"})[0], 400)
+            self.assertEqual(
+                self.req("POST", "/api/ventoy/logo" + q, bad, headers={"Content-Type": "application/octet-stream"})[0],
+                400,
+            )
         self.assertFalse((d / "ventoy/material-grub-logo.png").exists())
-        st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}, "res": "basic"})
+        st, j, _ = self.req(
+            "POST",
+            "/api/ventoy/apply",
+            {"path": str(d), "draft": {"conf": {"LOGO_FILE": mgconf.LOGO_PATH}, "overrides": {}}, "res": "basic"},
+        )
         self.assertEqual(st, 400, "a logo of your own is named but none is on the stick")
-        self.assertEqual(self.req("POST", "/api/ventoy/logo" + q, self.stick_png(), headers={"Content-Type": "image/png"})[0], 200)
+        self.assertEqual(
+            self.req("POST", "/api/ventoy/logo" + q, self.stick_png(), headers={"Content-Type": "image/png"})[0], 200
+        )
         from PIL import Image
 
         self.assertEqual(Image.open(d / "ventoy/material-grub-logo.png").format, "PNG", "stored as a fresh PNG")
@@ -597,29 +641,88 @@ class Server(unittest.TestCase):
             rel = files[0]["path"]
 
             def shot(conf, **kw):
-                st, png, r = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "scale": 0.6, "draft": {"conf": conf, "overrides": kw.get("ov", {})}}, raw=True)
+                st, png, r = self.req(
+                    "POST",
+                    "/api/ventoy/preview",
+                    {"path": str(d), "file": rel, "scale": 0.6, "draft": {"conf": conf, "overrides": kw.get("ov", {})}},
+                    raw=True,
+                )
                 self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"), png[:200])
                 return Image.open(io.BytesIO(png))
 
             a = shot({"STYLE": "list"})
-            self.assertEqual(a.size, (1152, 648), "1080p unless a size is asked for, whatever sizes the installed package was built for")
-            st, png, _ = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "3440x1440", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)
-            self.assertEqual((st, Image.open(io.BytesIO(png)).size), (200, (1720, 720)), "a size chosen on the page is drawn at that size: the scene centred on it, cut at its edges as GRUB cuts it")
-            self.assertEqual(Image.open(io.BytesIO(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "auto", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)[1])).size, (960, 540))
+            self.assertEqual(
+                a.size,
+                (1152, 648),
+                "1080p unless a size is asked for, whatever sizes the installed package was built for",
+            )
+            st, png, _ = self.req(
+                "POST",
+                "/api/ventoy/preview",
+                {"path": str(d), "file": rel, "res": "3440x1440", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}},
+                raw=True,
+            )
+            self.assertEqual(
+                (st, Image.open(io.BytesIO(png)).size),
+                (200, (1720, 720)),
+                "a size chosen on the page is drawn at that size: the scene centred on it, cut at its edges as GRUB cuts it",
+            )
+            self.assertEqual(
+                Image.open(
+                    io.BytesIO(
+                        self.req(
+                            "POST",
+                            "/api/ventoy/preview",
+                            {
+                                "path": str(d),
+                                "file": rel,
+                                "res": "auto",
+                                "scale": 0.5,
+                                "draft": {"conf": {}, "overrides": {}},
+                            },
+                            raw=True,
+                        )[1]
+                    )
+                ).size,
+                (960, 540),
+            )
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "full"}).tobytes(), "the style of the draft is drawn")
             ov = {"entries": [{"match": {"title": files[0]["name"]}, "name": "My Fedora"}]}
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}, ov=ov).tobytes(), "a name in the draft is drawn")
             # the list on the screen has the other images of the stick too, not only this one
             (d / "ISO" / "ubuntu-24.04.iso").write_bytes(b"")
-            self.assertNotEqual(a.tobytes(), shot({"STYLE": "list"}).tobytes(), "a second image on the stick is a second row in the picture")
+            self.assertNotEqual(
+                a.tobytes(),
+                shot({"STYLE": "list"}).tobytes(),
+                "a second image on the stick is a second row in the picture",
+            )
             # the cookie's logo: the Ventoy one, then a red one of your own in full colour
             spot = (round(1152 / 2 + 750 * 0.6 + 60 * 0.6), round(648 / 2 - 460 * 0.6 + 60 * 0.6))
-            self.req("POST", "/api/ventoy/logo" + q, self.stick_png((220, 30, 30, 255)), headers={"Content-Type": "image/png"})
+            self.req(
+                "POST",
+                "/api/ventoy/logo" + q,
+                self.stick_png((220, 30, 30, 255)),
+                headers={"Content-Type": "image/png"},
+            )
             mine = shot({"STYLE": "list", "LOGO_FILE": mgconf.LOGO_PATH, "LOGO_STYLE": "colour"})
             r, g_, b = mine.getpixel(spot)[:3]
             self.assertTrue(r > 150 and b < 90, f"the logo of your own is in the cookie, got {(r, g_, b)}")
-            self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": "ISO/nope.iso", "draft": {"conf": {}, "overrides": {}}})[0], 400)
-            self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "draft": {"conf": {"LOGO_FILE": "/etc/x"}, "overrides": {}}})[0], 400)
+            self.assertEqual(
+                self.req(
+                    "POST",
+                    "/api/ventoy/preview",
+                    {"path": str(d), "file": "ISO/nope.iso", "draft": {"conf": {}, "overrides": {}}},
+                )[0],
+                400,
+            )
+            self.assertEqual(
+                self.req(
+                    "POST",
+                    "/api/ventoy/preview",
+                    {"path": str(d), "file": rel, "draft": {"conf": {"LOGO_FILE": "/etc/x"}, "overrides": {}}},
+                )[0],
+                400,
+            )
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
 
@@ -637,9 +740,21 @@ class Server(unittest.TestCase):
             for mode in ("snapshot", "dynamic"):
                 d = self.stick()
                 (d / "ISO" / "ubuntu-24.04.iso").write_bytes(b"")
-                rel = next(f["path"] for f in self.req("GET", f"/api/ventoy/state?path={d}")[1]["files"] if "Fedora" in f["name"])
-                draft = {"conf": {"STYLE": "list", "MODE": mode, "COOKIE": "on", "LOGO": "on"}, "overrides": {"entries": [{"match": {"title": "Fedora-Workstation-44.iso"}, "color": "#2E7D32"}]}}
-                st, png, _ = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "1920x1080", "scale": 1.0, "draft": draft}, raw=True)
+                rel = next(
+                    f["path"]
+                    for f in self.req("GET", f"/api/ventoy/state?path={d}")[1]["files"]
+                    if "Fedora" in f["name"]
+                )
+                draft = {
+                    "conf": {"STYLE": "list", "MODE": mode, "COOKIE": "on", "LOGO": "on"},
+                    "overrides": {"entries": [{"match": {"title": "Fedora-Workstation-44.iso"}, "color": "#2E7D32"}]},
+                }
+                st, png, _ = self.req(
+                    "POST",
+                    "/api/ventoy/preview",
+                    {"path": str(d), "file": rel, "res": "1920x1080", "scale": 1.0, "draft": draft},
+                    raw=True,
+                )
                 self.assertEqual(st, 200, png[:300])
                 shown = Image.open(io.BytesIO(png)).convert("RGB")
                 st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": draft, "res": "1920x1080"})
@@ -649,14 +764,23 @@ class Server(unittest.TestCase):
                 rules = json.loads((d / "ventoy/ventoy.json").read_text())["menu_class"]
                 cls = next(r["class"] for r in rules if r["key"] in Path(rel).name)
                 real = Image.open(theme / f"icons/{cls}.png").convert("RGBA")
-                m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+)", (theme / "theme.txt").read_text(), re.S)
-                real.alpha_composite(Image.open(theme / "machine-logo.png").convert("RGBA"), (960 + int(m[1]), 540 + int(m[2])))
+                m = re.search(
+                    r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+)",
+                    (theme / "theme.txt").read_text(),
+                    re.S,
+                )
+                real.alpha_composite(
+                    Image.open(theme / "machine-logo.png").convert("RGBA"), (960 + int(m[1]), 540 + int(m[2]))
+                )
                 box = ImageChops.difference(shown, real.convert("RGB")).getbbox()
                 if mode == "snapshot":
                     self.assertIsNone(box, "the preview is the written scene with its logo, to the pixel")
                 else:
                     self.assertIsNotNone(box, "the rows the stick will have are in the preview")
-                    self.assertTrue(box[0] >= round(1920 * 0.47) - 2 and box[1] >= 100 and box[3] <= 110 + 7 * 88 + 10, f"and they are only where GRUB draws them, got {box}")
+                    self.assertTrue(
+                        box[0] >= round(1920 * 0.47) - 2 and box[1] >= 100 and box[3] <= 110 + 7 * 88 + 10,
+                        f"and they are only where GRUB draws them, got {box}",
+                    )
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
 

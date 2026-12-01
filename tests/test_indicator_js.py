@@ -41,13 +41,18 @@ for style, ind, mode in (("split", "ring", "progress"), ("rail", "ring", "indete
 print(json.dumps(out))
 """
     env = dict(os.environ, MATERIAL_DATA=str(DATA))
-    r = subprocess.run([sys.executable, "-c", code, str(PLY), str(PLY / "tests")], capture_output=True, text=True, env=env, timeout=240)
+    r = subprocess.run(
+        [sys.executable, "-c", code, str(PLY), str(PLY / "tests")], capture_output=True, text=True, env=env, timeout=240
+    )
     if r.returncode:
         raise RuntimeError(r.stderr[-800:])
     return json.loads(r.stdout)
 
 
-@unittest.skipUnless(NODE and (PLY / "material_plymouth").is_dir() and DATA.is_dir(), "needs node, the Plymouth checkout and the shared data")
+@unittest.skipUnless(
+    NODE and (PLY / "material_plymouth").is_dir() and DATA.is_dir(),
+    "needs node, the Plymouth checkout and the shared data",
+)
 class IndicatorPort(unittest.TestCase):
     def test_the_javascript_gives_the_dots_of_the_python(self):
         data = part_numbers()
@@ -59,7 +64,9 @@ class IndicatorPort(unittest.TestCase):
                 "const d = JSON.parse(fs.readFileSync(process.argv[2]));\n"
                 "console.log(JSON.stringify(d.map(x => x.cases.map(c => dots(x.spec, c.s0, c.len, c.scale, c.phase)))));\n"
             )
-            r = subprocess.run([NODE, str(Path(td) / "run.mjs"), str(Path(td) / "in.json")], capture_output=True, text=True, timeout=60)
+            r = subprocess.run(
+                [NODE, str(Path(td) / "run.mjs"), str(Path(td) / "in.json")], capture_output=True, text=True, timeout=60
+            )
             self.assertEqual(r.returncode, 0, r.stderr)
             js = json.loads(r.stdout)
         for x, got in zip(data, js):

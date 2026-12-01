@@ -199,8 +199,6 @@ class Lint(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
 
 
-
-
 class SiteIndicators(unittest.TestCase):
     """The ring and bar on the page are the editor's own code: the page serves a copy of web/indicator.js, which must not drift."""
 

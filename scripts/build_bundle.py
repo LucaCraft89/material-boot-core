@@ -181,7 +181,9 @@ def build(out, config, local, release=False, epoch=None):
             parts[name] = add_part(stage, name, cfg["parts"][name], local, release, Path(work))
     (stage / "BUNDLE.json").write_text(
         json.dumps(
-            {"core": __version__, "core_commit": core_commit(), "plugin_api": CORE_API, "parts": parts}, indent=1, sort_keys=True
+            {"core": __version__, "core_commit": core_commit(), "plugin_api": CORE_API, "parts": parts},
+            indent=1,
+            sort_keys=True,
         )
         + "\n"
     )

@@ -530,7 +530,14 @@ class Installer:
         entry = (st.get("parts") or {}).get(part.name)
         new = dict(entry, version=part.version) if isinstance(entry, dict) else part.version
         commit = self.bundle_commit(part.name)
-        state.record(self.root, __version__, self.how, self.layout, parts={part.name: new}, commits={part.name: commit} if commit else None)
+        state.record(
+            self.root,
+            __version__,
+            self.how,
+            self.layout,
+            parts={part.name: new},
+            commits={part.name: commit} if commit else None,
+        )
 
     def forget(self, part):
         st = state.read(self.root)
@@ -542,7 +549,9 @@ class Installer:
         for idx, p in enumerate(self.parts):
             self.step(f"{p.title} {p.version}")
             if getattr(self, "found", {}).get(p.name) and self.found[p.name].kind == "same" and self.build_changed(p):
-                self.say("  the same version, but another build of it (the bundle's commit is not the installed one): installing it again")
+                self.say(
+                    "  the same version, but another build of it (the bundle's commit is not the installed one): installing it again"
+                )
             if self.up_to_date(p):
                 self.say("  already installed at this version: nothing to do (--force installs it again)")
                 self.results.append((p.name, "unchanged", "up to date"))

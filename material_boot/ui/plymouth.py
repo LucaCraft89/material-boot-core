@@ -50,7 +50,9 @@ def still(draft, screen, size, icon_dirs=(), timeout=90, spec_out=None, logo=Non
         (root / "etc/material-grub").mkdir(parents=True)
         # the conf the part reads: the defaults of the keys the draft does not set are the part's own (load_conf fills them in)
         (root / "etc/material-grub.conf").write_text("".join(f"{k}={v}\n" for k, v in draft["conf"].items()))
-        if logo and draft["conf"].get("LOGO_FILE"):  # a logo of your own: a copy where the part looks for it under the scratch root
+        if logo and draft["conf"].get(
+            "LOGO_FILE"
+        ):  # a logo of your own: a copy where the part looks for it under the scratch root
             (root / LOGO_PATH.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(logo, root / LOGO_PATH.lstrip("/"))
         (root / "etc/material-grub/overrides.json").write_text(json.dumps(draft["overrides"]))

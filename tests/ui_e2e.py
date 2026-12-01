@@ -242,7 +242,10 @@ def main():
         page.locator(".card:has(h2:text-is('Your own logo')) input[type=file]").set_input_files(str(logo))
         page.wait_for_selector("img.own-logo:visible", timeout=15000)
         preview_ready(page)
-        check(page.locator("#frame img[style*='opacity: 1']").first.get_attribute("src") != before, "the preview did not take the new logo")
+        check(
+            page.locator("#frame img[style*='opacity: 1']").first.get_attribute("src") != before,
+            "the preview did not take the new logo",
+        )
         check(page.locator(".chip.dirty").count() == 1, "choosing a logo did not mark unsaved changes")
         shot(page, "05b-own-logo-light")
         thumb = "() => { const i = document.querySelector('img.own-logo'); if (!i || !i.complete || !i.naturalWidth) return ''; const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 8, 8); return [...x.getImageData(4, 4, 1, 1).data].join(','); }"
@@ -333,7 +336,10 @@ def main():
         page.wait_for_timeout(300)
         shot(page, "10-apply-verbose-light")
         expect(page.locator("dialog[open] .steps")).to_contain_text("Your changes are applied", timeout=60000)
-        check(page.locator("dialog[open] .part[data-state=done]").count() == 2, "the parts are not marked done when the apply ends")
+        check(
+            page.locator("dialog[open] .part[data-state=done]").count() == 2,
+            "the parts are not marked done when the apply ends",
+        )
         shot(page, "11-apply-done-light")
         page.get_by_role("button", name="Close", exact=True).click()
         root = tmp / "root"
@@ -385,12 +391,19 @@ def main():
         page.get_by_role("button", name="List", exact=True).click()
         expect(page.get_by_role("button", name="List", exact=True)).to_have_attribute("aria-pressed", "true")
         if os.environ.get("MATERIAL_GRUB_PKG"):  # the preview and the apply need GRUB's built package (res/, scenes/)
-            ready = "() => { const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0; }"
+            ready = (
+                "() => { const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0; }"
+            )
             page.wait_for_function(ready, timeout=60000)
             before = page.evaluate("document.getElementById('vt-pv').src")
-            page.locator(".card:has(h2:text-is('Your own logo')) input[type=file]").set_input_files(str(SHOTS.parent / "e2e-logo.png"))
+            page.locator(".card:has(h2:text-is('Your own logo')) input[type=file]").set_input_files(
+                str(SHOTS.parent / "e2e-logo.png")
+            )
             page.wait_for_selector("img.own-logo:visible", timeout=15000)
-            page.wait_for_function(f"() => {{ const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0 && i.src !== '{before}'; }}", timeout=60000)
+            page.wait_for_function(
+                f"() => {{ const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0 && i.src !== '{before}'; }}",
+                timeout=60000,
+            )
             shot(page, "13b-ventoy-preview-own-logo-light")
             page.get_by_role("button", name="Use the firmware's logo").click()
         os.environ["FAKE_APPLY_SLEEP"] = "0"

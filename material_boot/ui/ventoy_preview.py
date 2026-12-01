@@ -20,7 +20,10 @@ from PIL import Image, ImageDraw
 def pill(theme, prefix, w, ih):
     """A pill assembled from the 9 slices of the pixmap style `prefix_*.png`, as GRUB does with item_pixmap_style: an item rectangle of w x ih grows by the edge
     slices (so its height is ih + two slices, whatever height the theme asked for)."""
-    p = {k: Image.open(theme / f"{prefix}_{k}.png").convert("RGBA") for k in ("nw", "n", "ne", "w", "c", "e", "sw", "s", "se")}
+    p = {
+        k: Image.open(theme / f"{prefix}_{k}.png").convert("RGBA")
+        for k in ("nw", "n", "ne", "w", "c", "e", "sw", "s", "se")
+    }
     cs = p["nw"].width
     h = ih + 2 * cs
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -56,7 +59,14 @@ def draw_rows(im, theme, cv, names, sel, light, R):
         y = y0 + j * pitch
         on = first + j == sel
         im.alpha_composite(pill(theme, "mgsel" if on else "mgrow", w, h - 2 * (h // 2 - 1)), (x0, y))
-        text_in(im, (x0 + q(30), y + h // 2), w - q(60), name, R.text_font(name, q(26), 420, 100) or font, (*(lit if on else ink), 255))
+        text_in(
+            im,
+            (x0 + q(30), y + h // 2),
+            w - q(60),
+            name,
+            R.text_font(name, q(26), 420, 100) or font,
+            (*(lit if on else ink), 255),
+        )
 
 
 def draw_filename(im, theme, cv, name, light, R):
@@ -69,16 +79,23 @@ def draw_filename(im, theme, cv, name, light, R):
     text_in(im, (tx, top + h // 2), left + w - tx - q(28), name, R.text_font(name, q(26), 420, 100), ink)
 
 
-def render(*, stick, rel, names, draft, conf, res, gpkg, cv, mgrub, mgoverrides, core_pkg, scenes_mod, tool, env, cache=None):
+def render(
+    *, stick, rel, names, draft, conf, res, gpkg, cv, mgrub, mgoverrides, core_pkg, scenes_mod, tool, env, cache=None
+):
     """The picture (PIL RGBA, `res` sized) of the scene for `rel`. `names` are the stick's image paths (the list on the screen). `cache` is a dict that keeps the
     last scratch theme: the dynamic mode draws every distro (a few seconds), and choosing another image changes nothing in it. Raises RuntimeError with a readable message."""
     mode = conf.get("MODE", "dynamic")
     style = "list" if conf.get("STYLE", "list") in ("list", "split") else "full"
     shown = [rel] + [n for n in names if n != rel][:11]
     shown.sort(key=lambda n: names.index(n) if n in names else -1)
-    key = json.dumps([conf, draft["overrides"], res, str(gpkg), mode, shown if mode == "snapshot" else None] + [
-        [str(p), p.stat().st_mtime_ns] for p in (stick / "ventoy/material-grub-logo.png",) if p.is_file()
-    ] + sorted(f"{p.name}:{p.stat().st_mtime_ns}" for p in (stick / "ventoy/material-grub-icons").glob("*") if p.is_file()), sort_keys=True)
+    key = json.dumps(
+        [conf, draft["overrides"], res, str(gpkg), mode, shown if mode == "snapshot" else None]
+        + [[str(p), p.stat().st_mtime_ns] for p in (stick / "ventoy/material-grub-logo.png",) if p.is_file()]
+        + sorted(
+            f"{p.name}:{p.stat().st_mtime_ns}" for p in (stick / "ventoy/material-grub-icons").glob("*") if p.is_file()
+        ),
+        sort_keys=True,
+    )
     if cache is not None and cache.get("key") == key and Path(cache["dir"].name).is_dir():
         sc, td = Path(cache["dir"].name), cache["dir"]
     else:
@@ -98,11 +115,18 @@ def render(*, stick, rel, names, draft, conf, res, gpkg, cv, mgrub, mgoverrides,
                 shutil.copy(src, sc / what)
         r = subprocess.run(
             [sys.executable, str(tool), str(sc), "--res", res, *(["--pkg", str(gpkg)] if gpkg else [])],
-            capture_output=True, text=True, errors="replace", timeout=180, env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=180,
+            env=env,
         )
         if r.returncode != 0:
             td.cleanup()
-            raise RuntimeError("the Ventoy tool could not draw the preview: " + (" ".join((r.stdout + r.stderr).split())[-300:] or f"exit status {r.returncode}"))
+            raise RuntimeError(
+                "the Ventoy tool could not draw the preview: "
+                + (" ".join((r.stdout + r.stderr).split())[-300:] or f"exit status {r.returncode}")
+            )
         if cache is not None:
             old = cache.get("dir")
             cache.update(key=key, dir=td)
@@ -135,7 +159,9 @@ def render(*, stick, rel, names, draft, conf, res, gpkg, cv, mgrub, mgoverrides,
         elif conf.get("RAW_NAME", "on") == "on":
             draw_filename(im, theme, cv, Path(rel).name, light, R)
     text = (theme / "theme.txt").read_text() if (theme / "theme.txt").is_file() else ""
-    m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+).*?width = (\d+).*?height = (\d+)", text, re.S)
+    m = re.search(
+        r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+).*?width = (\d+).*?height = (\d+)", text, re.S
+    )
     logo = theme / "machine-logo.png"
     if m and logo.is_file():  # the cookie's logo is a picture GRUB draws over the scene
         im.alpha_composite(Image.open(logo).convert("RGBA"), (im.width // 2 + int(m[1]), im.height // 2 + int(m[2])))

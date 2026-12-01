@@ -84,7 +84,9 @@ class Previewer:
                 if "logo" not in self._cache:
                     self._cache["logo"] = {}
                 lg = self._cache["logo"]
-                own = conf.get("LOGO_FILE", "")  # a logo of your own: keyed by file, time and style so a new upload shows at once
+                own = conf.get(
+                    "LOGO_FILE", ""
+                )  # a logo of your own: keyed by file, time and style so a new upload shows at once
                 try:
                     stamp = (own, os.stat(own).st_mtime_ns, conf.get("LOGO_STYLE", "")) if own else None
                 except OSError:
