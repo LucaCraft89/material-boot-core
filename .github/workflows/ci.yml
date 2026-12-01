@@ -133,7 +133,8 @@ jobs:
         with: {repository: LucaCraft89/material-grub, ref: "${{ env.PART_GRUB_REF }}", path: parts-grub}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil librsvg2-bin grub-common
       - run: python3 -m venv --system-site-packages .venv && .venv/bin/pip install playwright   # test tooling only; the browser is the runner's Chrome
-      - run: ln -sfn "$GITHUB_WORKSPACE" parts-grub/material-boot-core && cd parts-grub && python3 scripts/package.py --res 1920x1080   # the part finds the core next to it
+      - run: .venv/bin/pip install --require-hashes -r parts-grub/requirements.txt   # the part's own build needs its colour library
+      - run: ln -sfn "$GITHUB_WORKSPACE" parts-grub/material-boot-core && cd parts-grub && ../.venv/bin/python scripts/package.py --res 1920x1080   # the part finds the core next to it
       - run: >
           MATERIAL_GRUB_SRC="$PWD/parts-grub" MATERIAL_GRUB_PKG="$PWD/parts-grub/dist/material-grub"
           GUI_BROWSER=/usr/bin/google-chrome .venv/bin/python tests/ui_e2e.py

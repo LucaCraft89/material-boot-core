@@ -43,7 +43,9 @@ get "$BASE/download/v$VERSION/$NAME.tar.gz" "$TMP/$NAME.tar.gz" || die "could no
 get "$BASE/download/v$VERSION/$NAME.tar.gz.sha256" "$TMP/$NAME.sha256" || die "could not download the checksum of $NAME.tar.gz"
 want=$(cut -d' ' -f1 "$TMP/$NAME.sha256" | head -n1)
 have=$(sum "$TMP/$NAME.tar.gz")
-[ -n "$want" ] && [ "$want" = "$have" ] || die "the download does not match its checksum (wanted ${want:-nothing}, got $have): nothing was installed"
+if [ -z "$want" ] || [ "$want" != "$have" ]; then
+  die "the download does not match its checksum (wanted ${want:-nothing}, got $have): nothing was installed"
+fi
 say "checksum ok"
 tar -xzf "$TMP/$NAME.tar.gz" -C "$TMP" || die "could not unpack the download"
 [ -f "$TMP/$NAME/install.sh" ] || die "the download has no install.sh"
