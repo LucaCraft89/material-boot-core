@@ -63,6 +63,14 @@ def fetch(repo, ref, dest, work):
     return export(clone, dest)
 
 
+def core_commit():
+    """The commit this bundle's core was built from ('' when it is not a git checkout): the installer reinstalls a part whose build changed, even at the same version."""
+    try:
+        return run("git", "-C", ROOT, "rev-parse", "HEAD").decode().strip()
+    except Exception:
+        return ""
+
+
 def copy_core(stage):
     ign = shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(ROOT / "material_boot", stage / "lib/material_boot", ignore=ign)
@@ -172,7 +180,10 @@ def build(out, config, local, release=False, epoch=None):
         for name in sorted(cfg["parts"]):
             parts[name] = add_part(stage, name, cfg["parts"][name], local, release, Path(work))
     (stage / "BUNDLE.json").write_text(
-        json.dumps({"core": __version__, "plugin_api": CORE_API, "parts": parts}, indent=1, sort_keys=True) + "\n"
+        json.dumps(
+            {"core": __version__, "core_commit": core_commit(), "plugin_api": CORE_API, "parts": parts}, indent=1, sort_keys=True
+        )
+        + "\n"
     )
     checksums(stage)
     return tarball(stage, out, default_epoch() if epoch is None else epoch), stage

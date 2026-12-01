@@ -213,6 +213,32 @@ class UpToDate(Base):
         self.assertIn("Unchanged: core, grub", out)
         self.assertIn("Installed: plymouth", out)
 
+    def write_bundle_json(self, **commits):
+        (self.bundle / "BUNDLE.json").write_text(
+            json.dumps({"core": material_boot.__version__, "core_commit": commits.pop("core", ""), "parts": {k: {"commit": v} for k, v in commits.items()}})
+        )
+
+    def test_another_build_of_the_same_version_is_a_change(self):
+        """A release candidate is rebuilt many times at the same version: the commit says it is not the one that is installed."""
+        state.record(str(self.rootdir), "1.0.0", "source", "normal", parts={"core": material_boot.__version__, "grub": "1.0.0"}, commits={"core": "c1", "grub": "g1"})
+        self.write_bundle_json(core="c1", grub="g1", plymouth="p1")
+        rc, out = self.run_cli("--yes", "--with", "plymouth")
+        self.assertEqual(self.hooks_of("install", core=True), ["plymouth"], "the same build: left alone")
+        self.write_bundle_json(core="c1", grub="g2", plymouth="p1")  # GRUB was rebuilt from another commit
+        rc, out = self.run_cli("--yes", "--with", "plymouth")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(self.hooks_of("install", core=True)), ["grub", "plymouth"], "only the part whose build changed (and what was asked for) is installed")
+        self.assertIn("another build", out)
+        self.assertEqual((state.read(str(self.rootdir)) or {}).get("commits", {}).get("grub"), "g2", "the new build is recorded")
+        rc, out = self.run_cli("--yes", "--with", "plymouth")
+        self.assertNotIn("another build", out, "and the next run sees nothing to do")
+
+    def test_a_bundle_that_names_no_commit_changes_nothing(self):
+        (self.bundle / "BUNDLE.json").write_text(json.dumps({"core": material_boot.__version__, "parts": {}}))
+        rc, out = self.run_cli("--yes", "--with", "plymouth")
+        self.assertEqual(self.hooks_of("install", core=True), ["plymouth"])
+        self.assertNotIn("another build", out)
+
     def test_force_installs_it_again(self):
         self.run_cli("--yes", "--with", "plymouth", "--force")
         self.assertEqual(self.hooks_of("install", core=True), ["core", "grub", "plymouth"])

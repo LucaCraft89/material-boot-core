@@ -3,6 +3,7 @@ real helper (as a normal user, in a scratch root, with a fake `material-boot` co
 
 import http.client
 import io
+import re
 import json
 import os
 import subprocess
@@ -603,7 +604,7 @@ class Server(unittest.TestCase):
             a = shot({"STYLE": "list"})
             self.assertEqual(a.size, (1152, 648), "1080p unless a size is asked for, whatever sizes the installed package was built for")
             st, png, _ = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "3440x1440", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)
-            self.assertEqual(st, 200, "a size chosen on the page that the package was not built for is drawn too (the tool centres its scene)")
+            self.assertEqual((st, Image.open(io.BytesIO(png)).size), (200, (1720, 720)), "a size chosen on the page is drawn at that size: the scene centred on it, cut at its edges as GRUB cuts it")
             self.assertEqual(Image.open(io.BytesIO(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "auto", "scale": 0.5, "draft": {"conf": {}, "overrides": {}}}, raw=True)[1])).size, (960, 540))
             self.assertNotEqual(a.tobytes(), shot({"STYLE": "full"}).tobytes(), "the style of the draft is drawn")
             ov = {"entries": [{"match": {"title": files[0]["name"]}, "name": "My Fedora"}]}
@@ -619,6 +620,43 @@ class Server(unittest.TestCase):
             self.assertTrue(r > 150 and b < 90, f"the logo of your own is in the cookie, got {(r, g_, b)}")
             self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": "ISO/nope.iso", "draft": {"conf": {}, "overrides": {}}})[0], 400)
             self.assertEqual(self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "draft": {"conf": {"LOGO_FILE": "/etc/x"}, "overrides": {}}})[0], 400)
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+
+    @needs_grub
+    def test_the_ventoy_preview_is_the_stick_that_apply_writes(self):
+        """The picture of the preview against what Write to the stick really makes: the scene of the image from the written theme and the logo where theme.txt puts it
+        (snapshot mode: the same picture to the pixel); in the dynamic mode the same except where GRUB draws the rows itself at run time."""
+        from PIL import Image, ImageChops
+
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy preview")
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            for mode in ("snapshot", "dynamic"):
+                d = self.stick()
+                (d / "ISO" / "ubuntu-24.04.iso").write_bytes(b"")
+                rel = next(f["path"] for f in self.req("GET", f"/api/ventoy/state?path={d}")[1]["files"] if "Fedora" in f["name"])
+                draft = {"conf": {"STYLE": "list", "MODE": mode, "COOKIE": "on", "LOGO": "on"}, "overrides": {"entries": [{"match": {"title": "Fedora-Workstation-44.iso"}, "color": "#2E7D32"}]}}
+                st, png, _ = self.req("POST", "/api/ventoy/preview", {"path": str(d), "file": rel, "res": "1920x1080", "scale": 1.0, "draft": draft}, raw=True)
+                self.assertEqual(st, 200, png[:300])
+                shown = Image.open(io.BytesIO(png)).convert("RGB")
+                st, j, _ = self.req("POST", "/api/ventoy/apply", {"path": str(d), "draft": draft, "res": "1920x1080"})
+                self.assertEqual(st, 200, j)
+                self.assertTrue(self.events(j["job"])[-1]["ok"])
+                theme = d / "ventoy/themes/material_1920x1080"
+                rules = json.loads((d / "ventoy/ventoy.json").read_text())["menu_class"]
+                cls = next(r["class"] for r in rules if r["key"] in Path(rel).name)
+                real = Image.open(theme / f"icons/{cls}.png").convert("RGBA")
+                m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+)", (theme / "theme.txt").read_text(), re.S)
+                real.alpha_composite(Image.open(theme / "machine-logo.png").convert("RGBA"), (960 + int(m[1]), 540 + int(m[2])))
+                box = ImageChops.difference(shown, real.convert("RGB")).getbbox()
+                if mode == "snapshot":
+                    self.assertIsNone(box, "the preview is the written scene with its logo, to the pixel")
+                else:
+                    self.assertIsNotNone(box, "the rows the stick will have are in the preview")
+                    self.assertTrue(box[0] >= round(1920 * 0.47) - 2 and box[1] >= 100 and box[3] <= 110 + 7 * 88 + 10, f"and they are only where GRUB draws them, got {box}")
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
 

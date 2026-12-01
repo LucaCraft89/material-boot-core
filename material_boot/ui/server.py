@@ -99,6 +99,8 @@ class App:
         self.logo_staged = cache_dir() / "logo.png"  # the picture uploaded in this session (already decoded and encoded again), not yet applied
         self.logo_staged.unlink(missing_ok=True)
         self.previewer = None
+        self.vt_cache = {}  # the last scratch theme of the Ventoy preview
+        self.vt_lock = threading.Lock()
         self.pv_lock = threading.Lock()
         self.job_busy = False
 
@@ -111,6 +113,8 @@ class App:
             return self.previewer
 
     def close(self):
+        if self.vt_cache.get("dir") is not None:
+            self.vt_cache["dir"].cleanup()
         if self.previewer is not None:
             self.previewer.close()
 
@@ -638,7 +642,8 @@ def api_ventoy_state(h, q, g):
         if (stick / cmd_ventoy.THEMES).is_dir()
         else []
     )
-    avail = sorted(p.name for p in (PKG / "res").iterdir()) if PKG and (PKG / "res").is_dir() else ["1920x1080"]
+    gp = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")
+    avail = sorted(p.name for p in (gp / "res").iterdir()) if (gp / "res").is_dir() else ["1920x1080"]
     return h.send(
         200,
         {
@@ -760,69 +765,37 @@ def api_ventoy_preview(h, q, g):
     gpkg = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")  # the GRUB package the tool draws from (where it installs, else the environment's)
     if not (gpkg / "res").is_dir():
         return h.fail(500, "the theme package is missing")
-    # The size drawn: the one chosen on the page, else 1080p. NOT the package's own first size: a package built for one ultrawide screen would give a 21:9 picture.
+    # The size drawn: the one chosen on the page, else the first size "Automatic" writes (the display's own when the package was built for it), so the picture is
+    # the one the stick gets. Not an invented 1080p: a package built for one ultrawide screen has only scenes of that shape.
     want = str(req.get("res", "auto"))
     m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", want)
-    res = want if m and 320 <= int(m[1]) <= 7680 and 180 <= int(m[2]) <= 4320 else "1920x1080"
+    avail = sorted(p.name for p in (gpkg / "res").iterdir())
+    res = want if m and 320 <= int(m[1]) <= 7680 and 180 <= int(m[2]) <= 4320 else cmd_ventoy.default_res(avail)[0]
     scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
-    import io
-    import shutil
-    import tempfile
-
-    from PIL import Image
-
     names = cmd_ventoy.scan(stick)
     if rel not in names:  # a sample (no image on the stick yet)
         names = [rel, "ISO/ubuntu-24.04.iso", "ISO/debian-12.iso", "ISO/archlinux.iso", "ISO/Win11_x64.iso"] if not names else names
-    shown = [rel] + [n for n in names if n != rel][:11]  # the list on the screen: this image and the others, in the stick's order (as many as fit)
-    shown.sort(key=lambda n: names.index(n) if n in names else -1)
-    with tempfile.TemporaryDirectory(prefix="mg-ventoy-preview-") as td:
-        sc = Path(td)
-        (sc / "ventoy").mkdir()
-        for n in shown:
-            (sc / n).parent.mkdir(parents=True, exist_ok=True)
-            (sc / n).write_bytes(b"")
-        mgrub.write_conf(sc / "ventoy/material-grub.conf", {**{k: str(v) for k, v in conf.items() if k != "MODE"}, "MODE": "snapshot"})
-        mgoverrides.save(draft["overrides"], sc / cmd_ventoy.OVERRIDES)
-        for what in (cmd_ventoy.ICONS, cmd_ventoy.LOGOFILE):
-            src = stick / what
-            if src.is_dir():
-                shutil.copytree(src, sc / what)
-            elif src.is_file():
-                shutil.copy(src, sc / what)
-        r = subprocess.run(
-            [sys.executable, str(mgpaths.use_grub_modules() / "material-grub-ventoy"), str(sc), "--res", res]
-            + (["--pkg", os.environ["MATERIAL_GRUB_PKG"]] if os.environ.get("MATERIAL_GRUB_PKG") else []),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=120,
-            env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)},
-        )
-        theme = sc / cmd_ventoy.THEMES / ("material_" + res)
-        # The scene Ventoy shows while this image is selected: the class its menu_class rules give the file name (the whole list with this row lit)
-        scene = None
-        try:
-            rules = json.loads((sc / "ventoy/ventoy.json").read_text()).get("menu_class", [])
-            cls = next((x["class"] for x in rules if x.get("key") and x["key"] in Path(rel).name), None)
-            if cls and (theme / "icons" / f"{cls}.png").is_file():
-                scene = theme / "icons" / f"{cls}.png"
-        except (OSError, ValueError):
-            pass
-        if r.returncode != 0 or scene is None:
-            tail = " ".join((r.stdout + r.stderr).split())[-300:]
-            return h.fail(500, "the Ventoy tool could not draw the preview: " + (tail or "no scene was made"))
-        im = Image.open(scene).convert("RGBA")
-        logo = theme / "machine-logo.png"
-        text = (theme / "theme.txt").read_text() if (theme / "theme.txt").is_file() else ""
-        m = re.search(r"# mg:begin logo.*?left = 50%([+-]\d+).*?top = 50%([+-]\d+).*?width = (\d+).*?height = (\d+)", text, re.S)
-        if m and logo.is_file():  # the cookie's logo is a picture GRUB draws over the scene
-            lg = Image.open(logo).convert("RGBA")
-            im.alpha_composite(lg, (im.width // 2 + int(m[1]), im.height // 2 + int(m[2])))
-        if scale < 1.0:
-            im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
-        out = io.BytesIO()
-        im.convert("RGB").save(out, "PNG")
+    import io
+
+    from PIL import Image
+
+    from .. import scenes as mgscenes
+    from . import ventoy_preview
+
+    try:
+        with h.app.vt_lock:  # one drawing at a time: the scratch theme of the last one is kept for the next
+            im = ventoy_preview.render(
+                stick=stick, rel=rel, names=names, draft=draft, conf=conf, res=res, gpkg=gpkg, cv=cmd_ventoy, mgrub=mgrub,
+                mgoverrides=mgoverrides, core_pkg=PKG, scenes_mod=mgscenes,
+                tool=mgpaths.use_grub_modules() / "material-grub-ventoy",
+                env={**os.environ, "MATERIAL_LIB": str(mgpaths.HERE.parent.parent)}, cache=h.app.vt_cache,
+            )
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return h.fail(500, str(e))
+    if scale < 1.0:
+        im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+    out = io.BytesIO()
+    im.convert("RGB").save(out, "PNG")
     return h.send(200, out.getvalue(), "image/png")
 
 
