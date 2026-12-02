@@ -493,6 +493,7 @@ const vtDirty = () => VT.draft && vtSnap() !== VT.base;
 async function vtLoad(path) {
   try {
     VT.data = await api.ventoyState(path);
+    VT.data.conf.SCHEME = VT.data.built_scheme === "light" ? "light" : "dark"; // always the built one: the stick is drawn in it, whatever an older conf says
     VT.path = path;
     VT.draft = { conf: clone(VT.data.conf), overrides: clone(VT.data.overrides) };
     VT.sel = VT.data.files[0]?.path || null;
@@ -530,8 +531,14 @@ function vVentoy(v) {
       h("div", { class: "grid cols2" },
         h("div", { class: "field" }, h("label", {}, "Style", hint("Ventoy has two layouts: 'list' (the distro's logo and name on the left, the ISO list on the right) and 'full' (a full-screen picker, one ISO at a time).")), seg([["list", "List"], ["full", "Full screen"]], c.STYLE === "full" ? "full" : "list", (x) => set("STYLE", x))),
         h("div", { class: "field" }, h("label", {}, "Mode", hint("Dynamic works for any ISO you add later (rules match the file name). Snapshot draws one scene per file that is on the stick right now.")), seg([["dynamic", "Dynamic"], ["snapshot", "Snapshot"]], c.MODE, (x) => set("MODE", x))),
-        h("div", { class: "field" }, h("label", {}, "Colour scheme", hint("Dark or light Ventoy screens. It is saved on the stick with the other options (SCHEME in ventoy/material-grub.conf) and the live preview follows it.")), seg([["dark", "Dark"], ["light", "Light"]], c.SCHEME === "light" ? "light" : "dark", (x) => set("SCHEME", x)),
-          VT.data.built_scheme && VT.data.built_scheme !== (c.SCHEME === "light" ? "light" : "dark") ? h("p", { class: "muted small" }, `The theme on this computer was built with the ${VT.data.built_scheme} scheme (see Style).`) : null),
+        (() => { // the scenes are drawn in the scheme the package was built with: only that one can be put on the stick, the other is shown as unavailable and says why
+          const built = VT.data.built_scheme === "light" ? "light" : "dark", other = built === "dark" ? "light" : "dark", name = (x) => x[0].toUpperCase() + x.slice(1);
+          return h("div", { class: "field" }, h("label", {}, "Colour scheme", hint("Dark or light Ventoy screens. The pictures are drawn when the theme package is built, so a stick gets the scheme the package was built with.")),
+            h("div", { class: "seg", role: "group" },
+              h("button", { type: "button", "aria-pressed": "true" }, name(built)),
+              h("button", { type: "button", "aria-pressed": "false", "aria-disabled": "true", "aria-describedby": "vt-scheme-why", style: { opacity: "0.5", cursor: "not-allowed" } }, name(other))),
+            h("p", { class: "muted small", id: "vt-scheme-why" }, `This package was built with the ${built} scheme. Rebuild it with --scheme ${other} (see Style) to put that scheme on the stick.`));
+        })(),
         toggle("Cookie shape", c.COOKIE === "on", (x) => { set("COOKIE", x ? "on" : "off"); render(); }, "The scalloped shape at the top right, with the Ventoy logo inside."),
         toggle("Ventoy logo", c.LOGO === "on" && c.COOKIE === "on", (x) => set("LOGO", x ? "on" : "off"), "The Ventoy logo inside the cookie.", c.COOKIE !== "on"),
         toggle("Key hints", c.HINTS === "on", (x) => set("HINTS", x ? "on" : "off"), "The pills at the bottom with Ventoy's keys (F1 Help, F2 Browse, ...)."),

@@ -473,46 +473,30 @@ def main():
                 "the Ventoy alias was not written",
             )
 
-        # --- the stick's colour scheme: a choice of the card, saved with the other options, restored on opening, drawn by the preview
-        expect(scheme_btn(page, "Dark")).to_have_attribute(
-            "aria-pressed", "true"
-        )  # a stick without SCHEME: the scheme the package was built with
-        expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "false")
+        # --- the stick's colour scheme: only the scheme the package was built with is offered; the other says why it is not
         has_pkg = bool(os.environ.get("MATERIAL_GRUB_PKG"))
-        if has_pkg:
-            pv_settled(page)
-            dark_ext, old = pv_extrema(page), pv_src(page)
-        scheme_btn(page, "Light").click()
-        expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "true")
-        expect(scheme_btn(page, "Dark")).to_have_attribute("aria-pressed", "false")
-        expect(page.get_by_text("unsaved changes", exact=True)).to_be_visible()
-        if has_pkg:
-            pv_settled(page, old)
-            light_ext = pv_extrema(page)
-            check(
-                dark_ext[1] > 200 and light_ext[0] < 80,
-                f"the preview did not change brightness with the scheme: dark {dark_ext}, light {light_ext}",
+        built = (
+            (Path(os.environ["MATERIAL_GRUB_PKG"]) / "scheme.txt").read_text().strip() if has_pkg else "dark"
+        ) or "dark"
+        other = "light" if built == "dark" else "dark"
+        expect(scheme_btn(page, built.capitalize())).to_have_attribute("aria-pressed", "true")
+        expect(scheme_btn(page, other.capitalize())).to_have_attribute("aria-pressed", "false")
+        expect(scheme_btn(page, other.capitalize())).to_have_attribute("aria-disabled", "true")
+        expect(
+            page.get_by_text(
+                f"This package was built with the {built} scheme. Rebuild it with --scheme {other} (see Style)"
             )
-            shot(page, "13c-ventoy-scheme-light")
-            page.get_by_role("button", name="Write to the stick", exact=True).click()
-            expect(page.locator("dialog[open] .steps")).to_contain_text("The stick is themed", timeout=120000)
-            page.get_by_role("button", name="Close", exact=True).click()
-            check(
-                "SCHEME=light" in (stick / "ventoy/material-grub.conf").read_text().splitlines(),
-                "SCHEME=light was not written to the stick",
-            )
-            open_stick(page)  # opened again: the stick's own choice comes back
-            expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "true")
-            scheme_btn(page, "Dark").click()
-            page.get_by_role("button", name="Write to the stick", exact=True).click()
-            expect(page.locator("dialog[open] .steps")).to_contain_text("The stick is themed", timeout=120000)
-            page.get_by_role("button", name="Close", exact=True).click()
-            check(
-                "SCHEME=dark" in (stick / "ventoy/material-grub.conf").read_text().splitlines(),
-                "SCHEME=dark was not written to the stick",
-            )
-            open_stick(page)
-            expect(scheme_btn(page, "Dark")).to_have_attribute("aria-pressed", "true")
+        ).to_be_visible()
+        scheme_btn(page, other.capitalize()).click(force=True)  # nothing happens
+        expect(scheme_btn(page, built.capitalize())).to_have_attribute("aria-pressed", "true")
+        check(page.get_by_text("unsaved changes", exact=True).count() == 0, "the disabled scheme made the draft dirty")
+        fresh = ctx.new_page()  # a reload of the page: the stick is opened again, nothing is unsaved
+        fresh.goto(url)
+        fresh.wait_for_selector("#ui-theme")
+        open_stick(fresh)
+        expect(scheme_btn(fresh, built.capitalize())).to_have_attribute("aria-pressed", "true")
+        check(fresh.get_by_text("unsaved changes", exact=True).count() == 0, "opening the stick shows unsaved changes")
+        fresh.close()
 
         # --- update page (the GitHub answer is faked)
         page.route(
@@ -621,14 +605,10 @@ def main():
                 v.goto(url)
                 v.wait_for_selector("#ui-theme")
                 open_stick(v)
-                for sch in ("dark", "light"):
-                    old = pv_src(v)
-                    scheme_btn(v, sch.capitalize()).click()
-                    if bool(os.environ.get("MATERIAL_GRUB_PKG")):
-                        pv_settled(v, old)
-                    shot(v, f"16-ventoy-{ui_theme}-ui-{sch}-scheme-{kind}")
-                    wide = v.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
-                    check(not wide, f"the Ventoy page scrolls sideways ({ui_theme} interface, {kind}, {sch} scheme)")
+                pv_settled(v) if os.environ.get("MATERIAL_GRUB_PKG") else None
+                shot(v, f"16-ventoy-{ui_theme}-ui-{kind}")
+                wide = v.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
+                check(not wide, f"the Ventoy page scrolls sideways ({ui_theme} interface, {kind})")
                 vctx.close()
 
         # --- dark interface
