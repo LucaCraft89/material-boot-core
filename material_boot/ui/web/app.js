@@ -91,7 +91,7 @@ function go(v) {
   const [name, arg] = String(v).split(":");
   S.view = views().some((x) => x[0] === name) ? name : "overview";
   history.replaceState(null, "", "#" + S.view);
-  if (S.view === "ventoy" && arg && VT.path !== decodeURIComponent(arg)) vtLoad(decodeURIComponent(arg));
+  if (S.view === "ventoy" && arg && VT.path !== decodeURIComponent(arg)) vtLoad(decodeURIComponent(arg), true);
   render(true);
   scrollTo({ top: 0 });
 }
@@ -245,7 +245,7 @@ function ownLogoCard(c, set, io = { thumb: (st) => api.logoThumb(st), upload: (f
     catch (err) { toast("That logo cannot be used: " + err.message); }
   } });
   return card("Your own logo",
-    h("p", { class: "muted" }, "A picture of your own inside the cookie, in the boot menu, the boot splash and the previews, instead of the firmware's logo. PNG, JPEG or WebP up to 2 MB (no SVG). The program decodes it and draws it again; it is written when you press Apply."),
+    h("p", { class: "muted" }, "A picture of your own inside the cookie, in the boot menu, the boot splash and the previews, instead of the firmware's logo. PNG, JPEG or WebP up to 2 MB (no SVG). The program decodes it and draws it again; " + (io.when || "it is written when you press Apply.")),
     h("div", { class: "row", style: { alignItems: "center", gap: "16px" } },
       thumb,
       h("button", { class: "btn", type: "button", onClick: () => pick.click() }, icon("upload"), on ? "Choose another picture" : "Choose a picture"),
@@ -473,19 +473,24 @@ function vColours(v) {
 }
 
 // ---------------------------------------------------------------- Ventoy
-const VT = { sticks: null, path: "", data: null, draft: null, base: "", sel: null, busy: false, res: "auto" };
+const VT = { sticks: null, path: "", data: null, draft: null, base: "", sel: null, busy: false, res: "auto", typed: "" };
 const vtSnap = () => JSON.stringify([VT.draft, VT.res]);
 const vtDirty = () => VT.draft && vtSnap() !== VT.base;
-async function vtLoad(path) {
+const vtStyle = (c) => (c.STYLE === "list" || c.STYLE === "split" ? "list" : "full"); // what the tool draws: rail and clean (the defaults) are the full-screen picker
+async function vtLoad(path, ask) {
   try {
-    VT.data = await api.ventoyState(path);
-    VT.path = path;
+    const data = await api.ventoyState(path); // a path that cannot be opened leaves the stick that is open alone
+    if (ask && vtDirty() && !confirm("This stick has changes that are not written yet. Open another one and lose them?")) return;
+    const same = data.path === VT.path; // the same stick read again (after a write): its picture and the selected image stay
+    VT.data = data;
+    VT.path = data.path;
     VT.draft = { conf: clone(VT.data.conf), overrides: clone(VT.data.overrides) };
-    VT.sel = VT.data.files[0]?.path || null;
+    VT.sel = same && data.files.some((x) => x.path === VT.sel) ? VT.sel : VT.data.files[0]?.path || null;
     const sizes = VT.data.installed || [];
-    VT.res = sizes.length === 1 && VT.data.resolutions.includes(sizes[0]) ? sizes[0] : "auto"; // what is on the stick, else the automatic choice
+    VT.res = sizes.length === 1 && (VT.data.resolutions.includes(sizes[0]) || sizes[0] === "basic" || /^\d+x\d+$/.test(sizes[0])) ? sizes[0] : "auto"; // what is on the stick, else the automatic choice
     VT.base = vtSnap();
-  } catch (e) { VT.data = null; toast(e.message); }
+    if (!same) vtReset();
+  } catch (e) { toast(e.message); }
   render();
 }
 async function vtDetect() {
@@ -503,8 +508,8 @@ function vVentoy(v) {
         hint("Looks for disks with a Ventoy partition, and for a /ventoy folder on removable drives."),
       ),
       sticks && !sticks.length ? h("p", { class: "muted", style: { marginTop: "12px" } }, "No Ventoy stick found. You can also type the mount point below.") : null,
-      sticks?.length ? h("div", { class: "grid cols2", style: { marginTop: "14px" } }, ...sticks.map((s) => h("div", { class: "card high" }, h("h3", {}, s.label || "Ventoy"), h("p", { class: "muted small" }, [s.model, s.fstype, s.size ? (s.size / 1e9).toFixed(1) + " GB" : ""].filter(Boolean).join(" · ")), s.mounted ? h("button", { class: "btn small", onClick: () => vtLoad(s.path) }, "Edit this stick") : h("span", { class: "chip warn" }, "not mounted")))) : null,
-      h("div", { class: "row", style: { marginTop: "14px" } }, (() => { const i = h("input", { type: "text", placeholder: "/run/media/you/Ventoy", "aria-label": "Mount point of the stick", style: { flex: "1" } }); return h("div", { class: "row", style: { flex: "1" } }, i, h("button", { class: "btn small outline", onClick: () => vtLoad(i.value.trim()) }, "Open")); })()),
+      sticks?.length ? h("div", { class: "grid cols2", style: { marginTop: "14px" } }, ...sticks.map((s) => h("div", { class: "card high" }, h("h3", {}, s.label || "Ventoy"), h("p", { class: "muted small" }, [s.model, s.fstype, s.size ? (s.size / 1e9).toFixed(1) + " GB" : ""].filter(Boolean).join(" · ")), s.mounted ? h("button", { class: "btn small", onClick: () => vtLoad(s.path, true) }, "Edit this stick") : h("span", { class: "chip warn" }, "not mounted")))) : null,
+      h("div", { class: "row", style: { marginTop: "14px" } }, (() => { const i = h("input", { type: "text", value: VT.typed, placeholder: "/run/media/you/Ventoy", "aria-label": "Mount point of the stick", style: { flex: "1" }, onInput: (ev) => { VT.typed = ev.target.value; }, onKeydown: (ev) => { if (ev.key === "Enter") vtLoad(i.value.trim(), true); } }); return h("div", { class: "row", style: { flex: "1" } }, i, h("button", { class: "btn small outline", onClick: () => vtLoad(i.value.trim(), true) }, "Open")); })()),
     ),
   );
   if (!VT.data) return;
@@ -513,8 +518,9 @@ function vVentoy(v) {
   v.append(
     card("Look on the stick",
       h("p", { class: "muted small mono" }, VT.data.path + (VT.data.installed.length ? " · themed for " + VT.data.installed.join(", ") : " · not themed yet")),
+      ...[VT.data.warning, ...(VT.data.problems || [])].filter(Boolean).map((t) => h("p", { class: "muted small", role: "note" }, "Note: " + t)),
       h("div", { class: "grid cols2" },
-        h("div", { class: "field" }, h("label", {}, "Style", hint("Ventoy has two layouts: 'list' (the distro's logo and name on the left, the ISO list on the right) and 'full' (a full-screen picker, one ISO at a time).")), seg([["list", "List"], ["full", "Full screen"]], c.STYLE === "full" ? "full" : "list", (x) => set("STYLE", x))),
+        h("div", { class: "field" }, h("label", {}, "Style", hint("Ventoy has two layouts: 'list' (the distro's logo and name on the left, the ISO list on the right) and 'full' (a full-screen picker, one ISO at a time).")), seg([["list", "List"], ["full", "Full screen"]], vtStyle(c), (x) => set("STYLE", x))),
         h("div", { class: "field" }, h("label", {}, "Mode", hint("Dynamic works for any ISO you add later (rules match the file name). Snapshot draws one scene per file that is on the stick right now.")), seg([["dynamic", "Dynamic"], ["snapshot", "Snapshot"]], c.MODE, (x) => set("MODE", x))),
         toggle("Cookie shape", c.COOKIE === "on", (x) => { set("COOKIE", x ? "on" : "off"); render(); }, "The scalloped shape at the top right, with the Ventoy logo inside."),
         toggle("Ventoy logo", c.LOGO === "on" && c.COOKIE === "on", (x) => set("LOGO", x ? "on" : "off"), "The Ventoy logo inside the cookie.", c.COOKIE !== "on"),
@@ -525,15 +531,16 @@ function vVentoy(v) {
       h("div", { class: "field" }, h("label", {}, "Screen size", hint("Automatic writes a theme for the common sizes (720p, 1080p, 1440p, 4K) and for this computer's screen; Ventoy starts in the display's own mode and uses the theme that fits, so one stick looks right on every screen it boots on. It takes about 40 MB. Pick one size to write only that theme (smaller, but a different screen is then scaled by Ventoy), or Basic for a plain list that fits any screen.")),
         h("select", { id: "vt-res", style: { width: "auto" }, "aria-label": "Screen size of the theme", onChange: (ev) => { VT.res = ev.target.value; render(); } },
           h("option", { value: "auto", ...(VT.res === "auto" ? { selected: "" } : {}) }, "Automatic (recommended): the display decides"),
-          ...VT.data.resolutions.map((r) => h("option", { value: r, ...(VT.res === r ? { selected: "" } : {}) }, r + " only")),
+          ...[...new Set([...VT.data.resolutions, ...(/^\d+x\d+$/.test(VT.res) ? [VT.res] : [])])].map((r) => h("option", { value: r, ...(VT.res === r ? { selected: "" } : {}) }, r + " only")),
           h("option", { value: "basic", ...(VT.res === "basic" ? { selected: "" } : {}) }, "Basic: a plain list for any screen")),
         VT.res === "auto" ? h("p", { class: "muted small" }, "A theme for 1280x720, 1920x1080, 2560x1440 and 3840x2160 and for this computer's own size; Ventoy picks the fitting one when it boots.") : null),
       h("hr"),
       h("div", { class: "field" }, h("label", {}, "Colours", hint("One colour for the whole stick, or every distro in its own brand colour.")),
         seg([["multi", "A colour per distro"], ["single", "One colour"]], d.overrides.seed.mode, (x) => { d.overrides.seed.mode = x; render(); }),
-        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }) : null),
+        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }) : null,
+        d.overrides.seed.mode === "single" ? h("div", { style: { marginTop: "14px" } }, field("Any other colour", "Type #RRGGBB or use the picker.", hexField(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }))) : null),
     ),
-    ownLogoCard(c, set, { thumb: (st) => api.ventoyLogoThumb(VT.path, st), upload: (f) => api.ventoyLogo(VT.path, f) }),
+    ownLogoCard(c, set, { thumb: (st) => api.ventoyLogoThumb(VT.path, st), upload: (f) => api.ventoyLogo(VT.path, f), when: "It is copied to the stick at once and used when you press Write to the stick." }),
     card("Your images (" + VT.data.files.length + ")",
       VT.data.files.length ? h("div", { class: "entries" }, ...VT.data.files.map((f) => {
         const r = vtRule(f);
@@ -557,27 +564,48 @@ function vtPreviewPane() {
   return h("aside", { class: "preview card" },
     h("div", { class: "card-head" }, h("h2", {}, "Live preview"), hint("The real Ventoy tool draws this from the settings on this page before anything is written: the screen Ventoy shows while the selected image is lit, with the other images of the stick as the rows. Nothing is written to the stick until you press the button.")),
     h("div", { class: "frame loading", id: "vt-frame" }, h("img", { id: "vt-pv", alt: "Preview of the Ventoy screen" })),
+    h("p", { class: "muted small", id: "vt-msg", role: "status", "aria-live": "polite", style: { marginTop: "10px" } }),
     h("p", { class: "muted small", style: { marginTop: "10px" } }, f ? f.name : "A sample (no image on the stick yet)"),
     VT.data.files.length > 1 ? h("div", { class: "tools" }, ...VT.data.files.slice(0, 12).map((x) => h("button", { class: "chip", style: VT.sel === x.path ? { background: "var(--c-primary)", color: "var(--c-on-primary)" } : {}, onClick: () => { VT.sel = x.path; render(); } }, x.name.length > 22 ? x.name.slice(0, 20) + "…" : x.name))) : null);
 }
-let vtTimer = null, vtKey = "", vtN = 0;
-function vtSchedulePreview() {
+// One picture at a time (the server draws one at a time): the last good one stays in the frame until the next is drawn, a failed key is not asked for again
+// until the draft changes (or "Try again"), and the frame says so when it failed.
+let vtTimer = null, vtKey = "", vtUrl = "", vtFlight = false, vtErr = null;
+const vtPvKey = () => JSON.stringify([VT.draft, VT.sel, VT.path, VT.res]);
+function vtReset() { clearTimeout(vtTimer); if (vtUrl) URL.revokeObjectURL(vtUrl); vtKey = vtUrl = ""; vtErr = null; }
+function vtSchedulePreview() { // render() calls this while the page is still being built: look at the frame once it is there
   clearTimeout(vtTimer);
-  vtTimer = setTimeout(async () => {
-    const img = document.getElementById("vt-pv");
-    if (!img || !VT.draft) return;
-    const key = JSON.stringify([VT.draft, VT.sel, VT.path, VT.res]);
-    if (key === vtKey && img.src) { img.parentNode.classList.remove("loading"); return; } // nothing changed since the last picture
-    const n = ++vtN;
-    img.parentNode.classList.add("loading");
-    try {
-      const url = await api.ventoyPreview({ path: VT.path, file: VT.sel || "", draft: VT.draft, res: VT.res || "auto", scale: 0.8 });
-      if (n !== vtN || !document.body.contains(img)) { URL.revokeObjectURL(url); return; }
-      vtKey = key;
-      img.onload = () => { img.parentNode.classList.remove("loading"); if (img.naturalHeight) img.parentNode.style.aspectRatio = img.naturalWidth + " / " + img.naturalHeight; }; // the frame takes the picture's own shape: nothing is cropped
-      img.src = url;
-    } catch (e) { if (n === vtN) { img.parentNode.classList.remove("loading"); toast("Preview failed: " + e.message); } }
-  }, 250);
+  vtTimer = setTimeout(vtPaint, 0);
+}
+function vtPaint() {
+  const img = document.getElementById("vt-pv");
+  if (!img || !VT.draft) return;
+  const frame = img.parentNode, msg = document.getElementById("vt-msg"), key = vtPvKey();
+  const failed = vtErr && vtErr.key === key;
+  if (vtUrl && img.getAttribute("src") !== vtUrl) {
+    img.onload = () => { if (img.naturalHeight) frame.style.aspectRatio = img.naturalWidth + " / " + img.naturalHeight; }; // the frame takes the picture's own shape: nothing is cropped
+    img.src = vtUrl;
+  }
+  frame.dataset.stale = key === vtKey ? "" : "1";
+  msg.replaceChildren();
+  if (failed) {
+    frame.classList.remove("loading");
+    msg.append(h("span", {}, "The preview could not be drawn: " + vtErr.msg.replace(/[.\s]+$/, "") + "." + (vtUrl ? " The picture above is from before your last change." : "") + " "),
+      h("button", { class: "btn text small", type: "button", onClick: () => { vtErr = null; vtSchedulePreview(); } }, "Try again"));
+  } else if (key === vtKey && vtUrl) frame.classList.remove("loading");
+  else { frame.classList.add("loading"); vtTimer = setTimeout(vtFetch, 250); }
+}
+async function vtFetch() {
+  if (vtFlight || !document.getElementById("vt-pv")) return;
+  const key = vtPvKey(), path = VT.path;
+  vtFlight = true;
+  try {
+    const url = await api.ventoyPreview({ path, file: VT.sel || "", draft: clone(VT.draft), res: VT.res || "auto", scale: 0.8 });
+    if (path !== VT.path) URL.revokeObjectURL(url); // another stick was opened meanwhile
+    else { if (vtUrl) URL.revokeObjectURL(vtUrl); vtUrl = url; vtKey = key; vtErr = null; }
+  } catch (e) { if (path === VT.path) vtErr = { key, msg: e.message }; }
+  vtFlight = false;
+  vtSchedulePreview(); // shows the result, or asks again when the draft moved on meanwhile
 }
 const vtRule = (f) => VT.draft.overrides.entries.find((r) => r.match.title === f.name) || VT.draft.overrides.entries.find((r) => r.match.key === f.key) || null;
 function vtEditor(f) {
