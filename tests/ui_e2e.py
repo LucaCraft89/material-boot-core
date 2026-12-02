@@ -180,6 +180,62 @@ def main():
             problems.append(msg)
             print("FAIL:", msg)
 
+    def open_stick(pg):
+        pg.get_by_role("button", name="Ventoy").first.click()
+        pg.get_by_label("Mount point of the stick").fill(str(stick))
+        pg.get_by_role("button", name="Open", exact=True).click()
+        expect(pg.locator(".entry", has_text="Fedora-Workstation-44.iso")).to_be_visible()
+
+    def scheme_btn(pg, name):
+        return pg.locator(".field", has_text="Colour scheme").get_by_role("button", name=name, exact=True)
+
+    def pv_src(pg):
+        return pg.evaluate("document.getElementById('vt-pv')?.src || ''")
+
+    def pv_settled(pg, old=None):
+        """The stick's preview picture is loaded (and, with `old`, is a new picture)."""
+        pg.wait_for_function(
+            "(old) => { const i = document.getElementById('vt-pv'); return i && i.complete && i.naturalWidth > 0 && i.src && i.src !== old; }",
+            arg=old or "",
+            timeout=90000,
+        )
+
+    def pv_extrema(pg):
+        """(darkest, brightest) grey level in the column where the rows of the list are drawn: dark text on light rows, or light text on dark rows."""
+        import io
+
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(pg.locator("#vt-pv").screenshot())).convert("L")
+        w, hh = im.size
+        return im.crop((w // 2, hh // 6, w - 10, hh - hh // 6)).getextrema()
+
+    def theme_state(pg):
+        return pg.evaluate(
+            """() => { const b = document.getElementById('ui-theme'); const d = b.querySelector('svg path').getAttribute('d');
+              const c = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number);
+              return {label: b.textContent.trim(), icon: d.startsWith('M12 7a5 5') ? 'sun' : d.startsWith('M12 3a9') ? 'moon' : d,
+                aria: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), attr: document.documentElement.dataset.theme || null,
+                lum: (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000}; }"""
+        )
+
+    def expect_theme(pg, want, what):
+        """want = 'dark' or 'light': the INTERFACE is that theme, and the button offers the other one (dark interface -> Light + sun)."""
+        for _ in range(20):  # a change of the system theme reaches the page as an event: give it a moment
+            st = theme_state(pg)
+            if (st["lum"] < 100) == (want == "dark") and st["label"] == ("Light" if want == "dark" else "Dark"):
+                break
+            pg.wait_for_timeout(100)
+        nxt = "light" if want == "dark" else "dark"
+        ok = (
+            st["label"] == nxt.capitalize()
+            and st["icon"] == ("sun" if want == "dark" else "moon")
+            and st["aria"] == f"Switch to the {nxt} interface"
+            and st["pressed"] == ("true" if want == "dark" else "false")
+            and (st["lum"] < 100) == (want == "dark")
+        )
+        check(ok, f"theme button, {what}: wanted a {want} interface, got {st}")
+
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=find_browser(), headless=True, args=["--no-sandbox"])
 
@@ -417,6 +473,47 @@ def main():
                 "the Ventoy alias was not written",
             )
 
+        # --- the stick's colour scheme: a choice of the card, saved with the other options, restored on opening, drawn by the preview
+        expect(scheme_btn(page, "Dark")).to_have_attribute(
+            "aria-pressed", "true"
+        )  # a stick without SCHEME: the scheme the package was built with
+        expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "false")
+        has_pkg = bool(os.environ.get("MATERIAL_GRUB_PKG"))
+        if has_pkg:
+            pv_settled(page)
+            dark_ext, old = pv_extrema(page), pv_src(page)
+        scheme_btn(page, "Light").click()
+        expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "true")
+        expect(scheme_btn(page, "Dark")).to_have_attribute("aria-pressed", "false")
+        expect(page.get_by_text("unsaved changes", exact=True)).to_be_visible()
+        if has_pkg:
+            pv_settled(page, old)
+            light_ext = pv_extrema(page)
+            check(
+                dark_ext[1] > 200 and light_ext[0] < 80,
+                f"the preview did not change brightness with the scheme: dark {dark_ext}, light {light_ext}",
+            )
+            shot(page, "13c-ventoy-scheme-light")
+            page.get_by_role("button", name="Write to the stick", exact=True).click()
+            expect(page.locator("dialog[open] .steps")).to_contain_text("The stick is themed", timeout=120000)
+            page.get_by_role("button", name="Close", exact=True).click()
+            check(
+                "SCHEME=light" in (stick / "ventoy/material-grub.conf").read_text().splitlines(),
+                "SCHEME=light was not written to the stick",
+            )
+            open_stick(page)  # opened again: the stick's own choice comes back
+            expect(scheme_btn(page, "Light")).to_have_attribute("aria-pressed", "true")
+            scheme_btn(page, "Dark").click()
+            page.get_by_role("button", name="Write to the stick", exact=True).click()
+            expect(page.locator("dialog[open] .steps")).to_contain_text("The stick is themed", timeout=120000)
+            page.get_by_role("button", name="Close", exact=True).click()
+            check(
+                "SCHEME=dark" in (stick / "ventoy/material-grub.conf").read_text().splitlines(),
+                "SCHEME=dark was not written to the stick",
+            )
+            open_stick(page)
+            expect(scheme_btn(page, "Dark")).to_have_attribute("aria-pressed", "true")
+
         # --- update page (the GitHub answer is faked)
         page.route(
             "**/api/update/check",
@@ -447,6 +544,92 @@ def main():
         errors = [e for e in errors if not ("/events" in e and "ERR_ABORTED" in e)]
         check(not errors, "browser errors: " + "; ".join(errors[:5]))
         ctx.close()
+
+        # --- the interface theme button: always the action that happens next, from the first paint, after a click, after a reload, and with the system theme
+        for sysc in ("dark", "light"):
+            other = "light" if sysc == "dark" else "dark"
+            tctx = new_context(color_scheme=sysc)
+            t = tctx.new_page()
+            terr = []
+            t.on("pageerror", lambda e, errs=terr: errs.append(str(e)))
+            t.goto(url)
+            t.wait_for_selector("#ui-theme")
+            expect_theme(t, sysc, f"first load, system {sysc}")
+            check(
+                theme_state(t)["attr"] is None, "no explicit choice yet: the page follows the system without data-theme"
+            )
+            t.emulate_media(
+                color_scheme=other
+            )  # the system theme changes while there is no explicit choice: the button follows
+            expect_theme(t, other, f"system changed to {other} (no explicit choice)")
+            t.emulate_media(color_scheme=sysc)
+            expect_theme(t, sysc, f"system back to {sysc}")
+            t.locator("#ui-theme").click()
+            expect_theme(t, other, f"after a click, system {sysc}")
+            shot(t, f"15-theme-{sysc}-system-clicked")
+            t.reload()
+            t.wait_for_selector("#ui-theme")
+            expect_theme(t, other, f"after a reload, system {sysc}")  # remembered
+            t.emulate_media(color_scheme=other)  # an explicit choice is not moved by the system any more
+            t.emulate_media(color_scheme=sysc)
+            expect_theme(t, other, "an explicit choice ignores the system")
+            t.locator("#ui-theme").click()
+            expect_theme(t, sysc, "clicked back")
+            t.reload()
+            t.wait_for_selector("#ui-theme")
+            expect_theme(t, sysc, "reload after clicking back")
+            # the preview's own Dark/Light control is not the interface theme: neither moves the other
+            t.get_by_role("button", name="Entries").first.click()
+            preview_ready(t)
+            pv_dark = t.locator(".preview .tools .seg").nth(1).get_by_role("button", name="Dark", exact=True)
+            expect(pv_dark).to_have_attribute("aria-pressed", "true" if sysc == "dark" else "false")
+            t.locator(".preview .tools .seg").nth(1).get_by_role("button", name=other.capitalize(), exact=True).click()
+            expect(
+                t.locator(".preview .tools .seg").nth(1).get_by_role("button", name=other.capitalize(), exact=True)
+            ).to_have_attribute("aria-pressed", "true")
+            expect_theme(t, sysc, "the preview's scheme was changed: the interface stays")
+            t.locator("#ui-theme").click()
+            expect(
+                t.locator(".preview .tools .seg").nth(1).get_by_role("button", name=other.capitalize(), exact=True)
+            ).to_have_attribute("aria-pressed", "true")
+            expect_theme(t, other, "the interface was changed: the preview's scheme stays")
+            check(not terr, f"theme: browser errors: {terr[:3]}")
+            tctx.close()
+        # storage that throws (a private window, blocked site data): the button still works for the visit and the page loads
+        bctx = new_context(color_scheme="dark")
+        bctx.add_init_script(
+            "for (const k of ['getItem', 'setItem']) Storage.prototype[k] = () => { throw new DOMException('blocked', 'SecurityError'); };"
+        )
+        b = bctx.new_page()
+        berr = []
+        b.on("pageerror", lambda e, errs=berr: errs.append(str(e)))
+        b.goto(url)
+        b.wait_for_selector("#ui-theme")
+        expect_theme(b, "dark", "storage blocked, first load")
+        b.locator("#ui-theme").click()
+        expect_theme(b, "light", "storage blocked, after a click")
+        check(not berr, f"theme with blocked storage: browser errors: {berr[:3]}")
+        bctx.close()
+
+        # --- the Ventoy page in both interface themes, on a desktop and a phone, with both schemes (screenshots to look at)
+        for ui_theme in ("dark", "light"):
+            for kind, vp in (("desktop", {"width": 1440, "height": 900}), ("phone", {"width": 390, "height": 844})):
+                vctx = browser.new_context(
+                    viewport=vp, device_scale_factor=1 if kind == "desktop" else 2, color_scheme=ui_theme
+                )
+                v = vctx.new_page()
+                v.goto(url)
+                v.wait_for_selector("#ui-theme")
+                open_stick(v)
+                for sch in ("dark", "light"):
+                    old = pv_src(v)
+                    scheme_btn(v, sch.capitalize()).click()
+                    if bool(os.environ.get("MATERIAL_GRUB_PKG")):
+                        pv_settled(v, old)
+                    shot(v, f"16-ventoy-{ui_theme}-ui-{sch}-scheme-{kind}")
+                    wide = v.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
+                    check(not wide, f"the Ventoy page scrolls sideways ({ui_theme} interface, {kind}, {sch} scheme)")
+                vctx.close()
 
         # --- dark interface
         dctx = new_context(color_scheme="dark")

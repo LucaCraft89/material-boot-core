@@ -799,6 +799,111 @@ class Server(unittest.TestCase):
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
 
+    # ---- the stick's colour scheme (SCHEME=dark|light in ventoy/material-grub.conf)
+    @needs_grub
+    def test_the_ventoy_state_returns_the_stick_scheme_else_the_one_the_package_was_built_with(self):
+        pkg = Path(tempfile.mkdtemp(dir=self.t))
+        (pkg / "scheme.txt").write_text("light\n")
+        os.environ["MATERIAL_GRUB_PKG"] = str(pkg)
+        try:
+            d = self.stick()
+            st, s, _ = self.req("GET", f"/api/ventoy/state?path={d}")
+            self.assertEqual(
+                (st, s["conf"]["SCHEME"], s["built_scheme"]),
+                (200, "light", "light"),
+                "no SCHEME on the stick: the built one",
+            )
+            (d / "ventoy/material-grub.conf").write_text("STYLE=list\n")
+            self.assertEqual(
+                self.req("GET", f"/api/ventoy/state?path={d}")[1]["conf"]["SCHEME"],
+                "light",
+                "a conf without the key: still the built one",
+            )
+            (d / "ventoy/material-grub.conf").write_text("STYLE=list\nSCHEME=dark\n")
+            s = self.req("GET", f"/api/ventoy/state?path={d}")[1]
+            self.assertEqual(
+                (s["conf"]["SCHEME"], s["built_scheme"]),
+                ("dark", "light"),
+                "the stick's own choice wins, restored when it is opened",
+            )
+            (d / "ventoy/material-grub.conf").write_text("SCHEME=light\n")
+            self.assertEqual(self.req("GET", f"/api/ventoy/state?path={d}")[1]["conf"]["SCHEME"], "light")
+            (d / "ventoy/material-grub.conf").write_text("SCHEME=neon\n")
+            self.assertIn(
+                self.req("GET", f"/api/ventoy/state?path={d}")[1]["conf"]["SCHEME"],
+                ("dark", "light"),
+                "a bad value on the stick never reaches the page",
+            )
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+
+    @needs_grub
+    def test_the_ventoy_scheme_accepts_only_dark_or_light(self):
+        d = self.stick()
+        for path in ("/api/ventoy/apply", "/api/ventoy/preview"):
+            for bad in ("neon", "", "LIGHT ", "dark;light", 1, None):
+                st, j, _ = self.req("POST", path, {"path": str(d), "draft": {"conf": {"SCHEME": bad}, "overrides": {}}})
+                self.assertEqual(st, 400, (path, bad, j))
+        self.assertFalse((d / "ventoy/material-grub.conf").exists(), "a refused draft writes nothing")
+
+    @needs_grub
+    def test_the_ventoy_scheme_is_written_to_the_stick_and_the_preview_follows_the_draft(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy preview")
+        from PIL import Image
+
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            d = self.stick()
+            (d / "ISO/ubuntu-24.04.iso").write_bytes(b"")
+            rel = self.req("GET", f"/api/ventoy/state?path={d}")[1]["files"][0]["path"]
+
+            def shot(scheme):
+                conf = {"STYLE": "list", **({"SCHEME": scheme} if scheme else {})}
+                st, png, _ = self.req(
+                    "POST",
+                    "/api/ventoy/preview",
+                    {"path": str(d), "file": rel, "scale": 0.5, "draft": {"conf": conf, "overrides": {}}},
+                    raw=True,
+                )
+                self.assertEqual(st, 200, png[:200])
+                return Image.open(io.BytesIO(png)).convert("RGB")
+
+            def ink(im):  # the text of the rows on the right: the brightest and the darkest pixels of that column
+                w, h = im.size
+                px = im.crop((w // 2, h // 6, w - 10, h - h // 6)).convert("L")
+                return px.getextrema()
+
+            dark, light = shot("dark"), shot("light")
+            self.assertNotEqual(dark.tobytes(), light.tobytes(), "the scheme of the draft is drawn")
+            self.assertGreater(ink(dark)[1], 200, "dark: light text on the rows")
+            self.assertLess(ink(light)[0], 80, "light: dark text on the rows")
+            built = (Path(pkg) / "scheme.txt").read_text().strip()
+            self.assertEqual(
+                shot(None).tobytes(),
+                (dark if built == "dark" else light).tobytes(),
+                "no SCHEME in the draft: the built scheme",
+            )
+            # written with the other options, and restored when the stick is opened again
+            res = "1920x1080"
+            for scheme in ("light", "dark"):
+                st, j, _ = self.req(
+                    "POST",
+                    "/api/ventoy/apply",
+                    {
+                        "path": str(d),
+                        "draft": {"conf": {"STYLE": "list", "SCHEME": scheme}, "overrides": {}},
+                        "res": res,
+                    },
+                )
+                self.assertEqual(st, 200, j)
+                self.assertTrue(self.events(j["job"])[-1]["ok"])
+                self.assertIn(f"SCHEME={scheme}", (d / "ventoy/material-grub.conf").read_text().splitlines())
+                self.assertEqual(self.req("GET", f"/api/ventoy/state?path={d}")[1]["conf"]["SCHEME"], scheme)
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+
     def test_ventoy_state_rejects_non_sticks(self):
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=/etc")[0], 400)
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=relative")[0], 400)

@@ -9,7 +9,7 @@ const S = {
   base: "", // JSON of the draft as last applied/loaded
   view: "overview",
   sel: null, // class of the selected entry
-  dark: matchMedia("(prefers-color-scheme: dark)").matches,
+  pvDark: true, // the PREVIEW's own Dark/Light choice (the menu scheme drawn in the preview and the palette strip). Not the interface theme: that is `ui` below. Set from the interface theme once, when the page opens.
   status: null,
   update: null,
   log: [], // events of the last job
@@ -17,6 +17,18 @@ const S = {
   pv: { n: 0 },
   plymouthCmdline: false, // the person's permission to edit the kernel command line / mkinitcpio hooks; asked every session, never saved
 };
+// The INTERFACE theme (the editor's own light/dark look), one source of truth: `choice` is null until the person clicks (then the system's prefers-color-scheme decides, live),
+// and "dark" | "light" after that (remembered in localStorage when it works). The nav button always shows what a click does NEXT.
+const ui = { mq: matchMedia("(prefers-color-scheme: dark)"), choice: null };
+try { const c = localStorage.getItem("mb-theme"); if (c === "dark" || c === "light") ui.choice = c; } catch (e) { /* storage can throw (private window, blocked site data): the system theme then rules */ }
+const uiDark = () => (ui.choice ? ui.choice === "dark" : ui.mq.matches);
+function applyUiTheme() { // no explicit choice: no attribute, tokens.css follows the system by itself
+  if (ui.choice) document.documentElement.dataset.theme = ui.choice;
+  else delete document.documentElement.dataset.theme;
+}
+applyUiTheme();
+S.pvDark = uiDark();
+ui.mq.addEventListener("change", () => { if (!ui.choice && S.srv) renderRail(); });
 const VIEWS = [
   ["overview", "Overview", "overview"],
   ["style", "Style", "style"],
@@ -123,13 +135,15 @@ function renderRail() {
       h("button", { class: "nav", "aria-current": S.view === id ? "page" : false, onClick: () => go(id) }, icon(ic), h("span", {}, label), id === "entries" && S.draft.overrides.entries.length ? h("span", { class: "badge" }, S.draft.overrides.entries.length) : null),
     ),
     h("div", { class: "spacer" }),
-    h("button", { class: "nav", onClick: toggleTheme, "aria-label": "Switch between light and dark interface" }, icon(S.dark ? "sun" : "moon"), h("span", {}, S.dark ? "Light" : "Dark")),
+    (() => { const dark = uiDark(); // the button names the action: the dark interface offers "Light" (sun), the light one offers "Dark" (moon); aria-pressed = the dark interface is on
+      return h("button", { class: "nav", id: "ui-theme", onClick: toggleTheme, "aria-label": dark ? "Switch to the light interface" : "Switch to the dark interface", "aria-pressed": String(dark) }, icon(dark ? "sun" : "moon"), h("span", {}, dark ? "Light" : "Dark")); })(),
   );
 }
 function toggleTheme() {
-  const dark = !(document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  render();
+  ui.choice = uiDark() ? "light" : "dark";
+  try { localStorage.setItem("mb-theme", ui.choice); } catch (e) { /* not remembered: still applies for this visit */ }
+  applyUiTheme();
+  renderRail();
 }
 function renderTop() {
   const t = document.getElementById("topbar");
@@ -274,7 +288,7 @@ function vStyle(v) {
       ),
     ),
     ownLogoCard(c, set),
-    card("Colour scheme", h("p", { class: "muted" }, `This theme was built with the ${S.srv.scheme} scheme. The scheme is baked into the images at build time, so changing it means installing again (sudo ./install.sh --scheme light). The preview can show both.`), seg([["dark", "Preview dark"], ["light", "Preview light"]], S.dark ? "dark" : "light", (x) => { S.dark = x === "dark"; render(); })),
+    card("Colour scheme", h("p", { class: "muted" }, `This theme was built with the ${S.srv.scheme} scheme. The scheme is baked into the images at build time, so changing it means installing again (sudo ./install.sh --scheme light). The preview can show both.`), seg([["dark", "Preview dark"], ["light", "Preview light"]], S.pvDark ? "dark" : "light", (x) => { S.pvDark = x === "dark"; render(); })),
   );
 }
 
@@ -454,7 +468,7 @@ function vColours(v) {
   const paint = async () => {
     const p = await loadPalette(ov.seed.color);
     if (!p) return;
-    const r = p[S.dark ? "dark" : "light"];
+    const r = p[S.pvDark ? "dark" : "light"];
     strip.replaceChildren(...["primary", "primaryContainer", "secondary", "secondaryContainer", "tertiary", "tertiaryContainer", "surfaceContainerHigh", "surface"].map((k) => h("div", { style: { background: r[k] }, title: k })));
   };
   v.append(
@@ -466,7 +480,7 @@ function vColours(v) {
       h("p", { class: "muted small" }, single ? "Material 3 makes surfaces, containers and accents from this one colour." : "Used when you switch to 'One colour for everything'."),
       swatchGrid(ov.seed.color, (c) => { ov.seed.color = c; ov.seed.mode = "single"; render(); }),
       h("div", { style: { marginTop: "14px" } }, field("Any other colour", "Type #RRGGBB or use the picker. A grey makes a monochrome theme.", hexField(ov.seed.color, (c) => { ov.seed.color = c; ov.seed.mode = "single"; touch(); paint(); }))),
-      h("div", { style: { marginTop: "16px" } }, h("div", { class: "label" }, "Resulting palette (" + (S.dark ? "dark" : "light") + ")"), strip),
+      h("div", { style: { marginTop: "16px" } }, h("div", { class: "label" }, "Resulting palette (" + (S.pvDark ? "dark" : "light") + ")"), strip),
     ),
   );
   paint();
@@ -516,6 +530,8 @@ function vVentoy(v) {
       h("div", { class: "grid cols2" },
         h("div", { class: "field" }, h("label", {}, "Style", hint("Ventoy has two layouts: 'list' (the distro's logo and name on the left, the ISO list on the right) and 'full' (a full-screen picker, one ISO at a time).")), seg([["list", "List"], ["full", "Full screen"]], c.STYLE === "full" ? "full" : "list", (x) => set("STYLE", x))),
         h("div", { class: "field" }, h("label", {}, "Mode", hint("Dynamic works for any ISO you add later (rules match the file name). Snapshot draws one scene per file that is on the stick right now.")), seg([["dynamic", "Dynamic"], ["snapshot", "Snapshot"]], c.MODE, (x) => set("MODE", x))),
+        h("div", { class: "field" }, h("label", {}, "Colour scheme", hint("Dark or light Ventoy screens. It is saved on the stick with the other options (SCHEME in ventoy/material-grub.conf) and the live preview follows it.")), seg([["dark", "Dark"], ["light", "Light"]], c.SCHEME === "light" ? "light" : "dark", (x) => set("SCHEME", x)),
+          VT.data.built_scheme && VT.data.built_scheme !== (c.SCHEME === "light" ? "light" : "dark") ? h("p", { class: "muted small" }, `The theme on this computer was built with the ${VT.data.built_scheme} scheme (see Style).`) : null),
         toggle("Cookie shape", c.COOKIE === "on", (x) => { set("COOKIE", x ? "on" : "off"); render(); }, "The scalloped shape at the top right, with the Ventoy logo inside."),
         toggle("Ventoy logo", c.LOGO === "on" && c.COOKIE === "on", (x) => set("LOGO", x ? "on" : "off"), "The Ventoy logo inside the cookie.", c.COOKIE !== "on"),
         toggle("Key hints", c.HINTS === "on", (x) => set("HINTS", x ? "on" : "off"), "The pills at the bottom with Ventoy's keys (F1 Help, F2 Browse, ...)."),
@@ -721,7 +737,7 @@ function previewPane() {
     frame,
     h("div", { class: "tools" },
       seg([["rail", "Rail"], ["clean", "Clean"], ["list", "List"], ["split", "Split"]], S.draft.conf.STYLE, (x) => { S.draft.conf.STYLE = x; render(); }),
-      seg([["dark", "Dark"], ["light", "Light"]], S.dark ? "dark" : "light", (x) => { S.dark = x === "dark"; render(); }),
+      seg([["dark", "Dark"], ["light", "Light"]], S.pvDark ? "dark" : "light", (x) => { S.pvDark = x === "dark"; render(); }),
     ),
     h("div", { class: "tools" }, ...tops.slice(0, 12).map((t) => h("button", { class: "chip", style: S.sel === t.class ? { background: "var(--c-primary)", color: "var(--c-on-primary)" } : {}, onClick: () => { S.sel = t.class; render(); } }, entryLabel(t)))),
   );
@@ -738,7 +754,7 @@ async function drawPreview() {
   const n = ++S.pv.n;
   frame.classList.add("loading");
   try {
-    const url = await api.preview({ draft: S.draft, class: S.sel, dark: S.dark, scale: 0.6, aspect: "16x9" });
+    const url = await api.preview({ draft: S.draft, class: S.sel, dark: S.pvDark, scale: 0.6, aspect: "16x9" });
     if (n !== S.pv.n) { URL.revokeObjectURL(url); return; }
     const back = document.getElementById(pvFront === "pv-a" ? "pv-b" : "pv-a"), front = document.getElementById(pvFront);
     if (!back) return;
