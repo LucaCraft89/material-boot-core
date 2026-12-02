@@ -164,7 +164,11 @@ def render(
         im.size != (sw, sh)
     ):  # the theme gives the scene's menu item icon_width x icon_height = the screen, so GRUB scales the picture to the whole screen
         im = im.resize((sw, sh), Image.BICUBIC)
-    light = (gpkg / "scheme.txt").is_file() and (gpkg / "scheme.txt").read_text().strip() == "light"
+    # the scheme of the unsaved draft decides (the stick's SCHEME option); a draft without one keeps the scheme the package was built with
+    if conf.get("SCHEME") in ("dark", "light"):
+        light = conf["SCHEME"] == "light"
+    else:
+        light = (gpkg / "scheme.txt").is_file() and (gpkg / "scheme.txt").read_text().strip() == "light"
     if mode == "dynamic":  # the rows and the file name are drawn by GRUB at run time, from the names of the files
         R = scenes_mod.Renderer(core_pkg, 1080)
         listing = [Path(n).name for n in (names or [rel])]

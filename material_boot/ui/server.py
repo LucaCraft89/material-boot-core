@@ -666,6 +666,14 @@ def api_ventoy_sticks(h, q, g):
     return h.send(200, {"sticks": ventoy_sticks.detect()})
 
 
+def package_scheme(pkg):
+    """The scheme the GRUB package was built with (its scheme.txt: the scenes and images are baked in it), "dark" when it says nothing."""
+    try:
+        return "light" if (Path(pkg) / "scheme.txt").read_text().strip() == "light" else "dark"
+    except OSError:
+        return "dark"
+
+
 def api_ventoy_state(h, q, g):
     grub_only()
     import cmd_ventoy
@@ -702,11 +710,19 @@ def api_ventoy_state(h, q, g):
         )
     except (ValueError, OSError) as e:
         warning = f"ventoy/ventoy.json on the stick is not strictly valid JSON ({e}). Ventoy itself may accept it; if writing the theme fails, that file is the reason."
+    built = package_scheme(gp)
+    out_conf = {k: conf[k] for k in VENTOY_CONF}
+    # a stick that was themed before the scheme was a choice has no SCHEME line: it was drawn in the scheme the package was built with, so that is what the page shows
+    conf_file = stick / "ventoy/material-grub.conf"
+    has_scheme = conf_file.is_file() and re.search(r"^\s*SCHEME\s*=", conf_file.read_text(errors="replace"), re.M)
+    if not has_scheme:
+        out_conf["SCHEME"] = built
     return h.send(
         200,
         {
             "path": str(stick),
-            "conf": {k: conf[k] for k in VENTOY_CONF},
+            "built_scheme": built,
+            "conf": out_conf,
             "own_logo": (stick / cmd_ventoy.LOGOFILE).is_file(),
             "overrides": ov,
             "problems": problems,
@@ -769,7 +785,7 @@ def api_ventoy_icon_get(h, q, g):
     return h.send(200, out.getvalue(), "image/png")
 
 
-VENTOY_CONF = ("STYLE", "COOKIE", "LOGO", "LOGO_FILE", "LOGO_STYLE", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")
+VENTOY_CONF = ("STYLE", "SCHEME", "COOKIE", "LOGO", "LOGO_FILE", "LOGO_STYLE", "HINTS", "RAW_NAME", "TIMEOUT", "MODE")
 
 
 def api_ventoy_logo(h, q, g):
