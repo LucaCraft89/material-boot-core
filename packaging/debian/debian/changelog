@@ -1,3 +1,9 @@
+material-boot-core (1.3.0) unstable; urgency=medium
+
+  * The editor: the interface theme button follows the theme; the Ventoy page chooses a stick's colour scheme (dark or light), shows the swatches in that scheme and has many fixes.
+
+ -- LucaCraft89 <noreply@users.noreply.github.com>  Thu, 03 Dec 2026 12:00:00 +0000
+
 material-boot-core (1.2.0) unstable; urgency=medium
 
   * The editor moves into the core (material-boot ui), the old material-grub command is
