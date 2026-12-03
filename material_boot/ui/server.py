@@ -308,8 +308,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BODY:
-            raise ValueError("the request is too large")
+            raise ValueError("the request is too large (at most 8 MB; a picture can be up to 4 MB)")
+        self.body_read = True
         return self.rfile.read(n)
+
+    def drop_body(self):
+        """A request refused before its body was read must not leave the body on the connection: the browser reuses it, and the next request would be read from the middle
+        of the picture (the page then saw "Unsupported method ('xGET')" on an unrelated call). What is too large to read is dropped with the connection."""
+        if getattr(self, "body_read", False):
+            return
+        self.body_read = True
+        try:
+            left = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            left = 0
+        if left > 16 * MAX_BODY:
+            self.close_connection = True
+        while left > 0 and not self.close_connection:
+            chunk = self.rfile.read(min(left, 1 << 20))
+            if not chunk:
+                self.close_connection = True
+            left -= len(chunk)
 
     def json_body(self):
         try:
@@ -334,6 +353,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.fail(403, "cross-origin requests are not allowed")
 
     def route(self, method):
+        self.body_read = False
+        try:
+            return self.dispatch(method)
+        finally:
+            self.drop_body()
+
+    def dispatch(self, method):
         try:
             if not self.host_ok():
                 return self.fail(403, "unexpected Host header")
@@ -607,12 +633,29 @@ def ventoy_path(path):
     grub_only()
     import ventoy_sticks
 
-    p = Path(path or "")
-    if not p.is_absolute() or not p.is_dir() or not ventoy_sticks.check(str(p)):
-        raise ValueError("that is not the mount point of a Ventoy data partition")
-    p = p.resolve()
-    if not os.access(p / "ventoy", os.W_OK) and (p / "ventoy").is_dir():
-        raise ValueError("the stick is read-only for you: remount it or run the GUI with enough permissions")
+    raw = str(path or "").strip()
+    if not raw:
+        raise ValueError("type the folder where the stick is mounted, for example /run/media/you/Ventoy")
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        raise ValueError("type the whole path of the stick, starting with /, for example /run/media/you/Ventoy")
+    try:
+        if not p.exists():
+            raise ValueError(
+                f"there is no folder {p}. Is the stick plugged in and mounted? Your file manager mounts it when you open it."
+            )
+        if not p.is_dir():
+            raise ValueError(f"{p} is a file. Type the folder of the stick: the one that holds the ventoy folder.")
+        if not ventoy_sticks.check(str(p)):
+            raise ValueError(
+                f"{p} does not look like a Ventoy stick: it has no ventoy folder. Type the top folder of the stick, the one that holds the ventoy folder."
+            )
+        p = p.resolve()
+        vdir = p / "ventoy"
+        if vdir.is_dir() and not os.access(vdir, os.W_OK):
+            raise ValueError("the stick is read-only for you: remount it or run the GUI with enough permissions")
+    except PermissionError:
+        raise ValueError(f"you are not allowed to look into {p}") from None
     return p
 
 
@@ -656,6 +699,17 @@ def api_ventoy_state(h, q, g):
     )
     gp = Path(os.environ.get("MATERIAL_GRUB_PKG") or "/usr/share/material-grub")
     avail = sorted(p.name for p in (gp / "res").iterdir()) if (gp / "res").is_dir() else ["1920x1080"]
+    warning = ""  # Ventoy's own file that the tool must merge into: said now, not only when Write fails
+    try:
+        json.loads((stick / "ventoy/ventoy.json").read_text() or "{}")
+    except FileNotFoundError:
+        pass
+    except PermissionError:
+        warning = (
+            "ventoy/ventoy.json on the stick cannot be read by you, so the theme cannot be written until that is fixed."
+        )
+    except (ValueError, OSError) as e:
+        warning = f"ventoy/ventoy.json on the stick is not strictly valid JSON ({e}). Ventoy itself may accept it; if writing the theme fails, that file is the reason."
     built = package_scheme(gp)
     out_conf = {k: conf[k] for k in VENTOY_CONF}
     # a stick that was themed before the scheme was a choice has no SCHEME line: it was drawn in the scheme the package was built with, so that is what the page shows
@@ -672,6 +726,7 @@ def api_ventoy_state(h, q, g):
             "own_logo": (stick / cmd_ventoy.LOGOFILE).is_file(),
             "overrides": ov,
             "problems": problems,
+            "warning": warning,
             "files": files,
             "icons": icons,
             "installed": themes,
@@ -682,9 +737,9 @@ def api_ventoy_state(h, q, g):
 
 
 def api_ventoy_icon(h, q, g):
+    stick = ventoy_path(q.get("path", [""])[0])  # first: it puts the GRUB part's modules on the path
     import cmd_ventoy
 
-    stick = ventoy_path(q.get("path", [""])[0])
     name = q.get("name", [""])[0]
     if not mgoverrides._icon_ok("file:" + name):
         return h.fail(400, "the file name must be letters, digits, - _ . and end in a picture extension")
@@ -699,6 +754,8 @@ def api_ventoy_icon(h, q, g):
         try:
             im = Image.open(io.BytesIO(raw))
             im.verify()
+            if im.width * im.height > 50_000_000:
+                return h.fail(400, "the picture is too large")
         except Exception:
             return h.fail(400, "that is not a readable picture")
     elif b"<svg" not in raw[:65536].lower():
@@ -710,9 +767,9 @@ def api_ventoy_icon(h, q, g):
 
 
 def api_ventoy_icon_get(h, q, g):
+    stick = ventoy_path(q.get("path", [""])[0])  # first: it puts the GRUB part's modules on the path
     import cmd_ventoy
 
-    stick = ventoy_path(q.get("path", [""])[0])
     name = q.get("name", [""])[0]
     f = stick / cmd_ventoy.ICONS / name
     if not mgoverrides._icon_ok("file:" + name) or not f.is_file():
@@ -764,6 +821,33 @@ def api_ventoy_logo_get(h, q, g):
     return h.send(200, out.getvalue(), "image/png")
 
 
+def ventoy_req(h):
+    req = h.json_body()
+    if not isinstance(req, dict):
+        raise ValueError("the request is not valid")
+    return req
+
+
+def ventoy_draft(req):
+    """The unsaved draft of a request ({draft: {conf, overrides}}), checked: (draft, conf). Raises ValueError, which the page shows, for anything else."""
+    import mgrub
+
+    d = req.get("draft") if isinstance(req, dict) else None
+    if d is None:
+        d = {}
+    if not isinstance(d, dict):
+        raise ValueError("the settings are not valid")
+    draft, errs = mgstate.check_draft({"conf": {}, "overrides": d.get("overrides", {})})
+    if errs:
+        raise ValueError("; ".join(errs))
+    conf = d.get("conf", {})
+    if not isinstance(conf, dict) or any(
+        k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()
+    ):
+        raise ValueError("the options are not valid")
+    return draft, conf
+
+
 def api_ventoy_preview(h, q, g):
     """The Ventoy scene of one image as the theme would draw it with the unsaved draft: {path, draft: {conf, overrides}, file}. The real Ventoy tool draws it into a
     scratch folder (a stick with only that one image, in snapshot mode) and the cookie's logo is put on it where the theme puts it. Ventoy draws the list of images itself."""
@@ -771,16 +855,13 @@ def api_ventoy_preview(h, q, g):
     import cmd_ventoy
     import mgrub
 
-    req = h.json_body()
+    req = ventoy_req(h)
     stick = ventoy_path(req.get("path", ""))
-    draft, errs = mgstate.check_draft({"conf": {}, "overrides": (req.get("draft") or {}).get("overrides", {})})
-    if errs:
-        return h.fail(400, "; ".join(errs))
-    conf = (req.get("draft") or {}).get("conf", {})
-    if not isinstance(conf, dict) or any(
-        k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()
-    ):
-        return h.fail(400, "the options are not valid")
+    try:
+        scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
+    except (TypeError, ValueError):
+        raise ValueError("the scale of the preview must be a number") from None
+    draft, conf = ventoy_draft(req)
     rel = (
         req.get("file", "") or "ISO/Fedora-Workstation-44.iso"
     )  # no image on the stick yet: a sample name shows the look
@@ -797,7 +878,6 @@ def api_ventoy_preview(h, q, g):
     m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", want)
     avail = sorted(p.name for p in (gpkg / "res").iterdir())
     res = want if m and 320 <= int(m[1]) <= 7680 and 180 <= int(m[2]) <= 4320 else cmd_ventoy.default_res(avail)[0]
-    scale = min(1.0, max(0.25, float(req.get("scale", 0.8))))
     names = cmd_ventoy.scan(stick)
     if rel not in names:  # a sample (no image on the stick yet)
         names = (
@@ -845,16 +925,9 @@ def api_ventoy_apply(h, q, g):
     import cmd_ventoy
     import mgrub
 
-    req = h.json_body()
+    req = ventoy_req(h)
     stick = ventoy_path(req.get("path", ""))
-    draft, errs = mgstate.check_draft({"conf": {}, "overrides": (req.get("draft") or {}).get("overrides", {})})
-    if errs:
-        return h.fail(400, "; ".join(errs))
-    conf = (req.get("draft") or {}).get("conf", {})
-    if not isinstance(conf, dict) or any(
-        k not in VENTOY_CONF or not mgrub._conf_ok(k, str(v)) for k, v in conf.items()
-    ):
-        return h.fail(400, "the options are not valid")
+    draft, conf = ventoy_draft(req)
     if conf.get("LOGO_FILE") and not (stick / cmd_ventoy.LOGOFILE).is_file():
         return h.fail(400, "the settings name a logo of your own, but none is on the stick: choose a picture first")
     res = str(
@@ -864,9 +937,28 @@ def api_ventoy_apply(h, q, g):
         return h.fail(400, "bad resolution")
 
     def run(emit):
+        conf_file, ov_file = stick / "ventoy/material-grub.conf", stick / cmd_ventoy.OVERRIDES
+        before = {f: f.read_bytes() if f.is_file() else None for f in (conf_file, ov_file)}
+
+        def put_back():  # a stick that could not be themed keeps the settings it had: nothing half done is left behind
+            for f, raw in before.items():
+                try:
+                    f.write_bytes(raw) if raw is not None else f.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
         emit({"event": "step", "n": 1, "total": 3, "msg": "Saving your settings on the stick"})
-        mgrub.write_conf(stick / "ventoy/material-grub.conf", {k: str(v) for k, v in conf.items()})
-        mgoverrides.save(draft["overrides"], stick / cmd_ventoy.OVERRIDES)
+        try:
+            conf_file.parent.mkdir(
+                exist_ok=True
+            )  # a fresh Ventoy stick has no /ventoy folder until something puts one there
+            mgrub.write_conf(conf_file, {k: str(v) for k, v in conf.items()})
+            mgoverrides.save(draft["overrides"], ov_file)
+        except OSError as e:
+            put_back()
+            emit({"event": "error", "msg": f"could not write to the stick: {e.strerror or e}"})
+            emit({"event": "done", "rc": 1, "ok": False})
+            return
         emit({"event": "ok", "msg": "settings saved"})
         emit({"event": "step", "n": 2, "total": 3, "msg": "Drawing the theme and updating ventoy.json"})
         p = subprocess.Popen(
@@ -889,13 +981,32 @@ def api_ventoy_apply(h, q, g):
                 "MATERIAL_LIB": str(mgpaths.HERE.parent.parent),
             },  # the GRUB tool finds the core (this very code) there
         )
+        lines = []
         with p.stdout:
             for line in p.stdout:
                 if line.strip():
+                    lines.append(line.strip())
                     emit({"event": "log", "text": line.rstrip(), "level": "info"})
         rc = p.wait()
         if rc != 0:
-            emit({"event": "error", "msg": "the Ventoy tool failed (see the log)", "code": rc})
+            put_back()
+            # the tool's own words, not a bare "failed": its last line (a warning, or the exception's message) says what went wrong
+            why = next((x for x in reversed(lines) if not x.startswith(("File ", "Traceback", "~", "^"))), "")
+            if "JSONDecodeError" in why or "PermissionError" in why:
+                what = "could not read ventoy/ventoy.json on the stick" + (
+                    " (no permission)" if "Permission" in why else " as JSON"
+                )
+            else:
+                what = "failed"
+            emit(
+                {
+                    "event": "error",
+                    "msg": f"The Ventoy tool {what}"
+                    + (f": {why[:300]}" if why else "")
+                    + ". Your settings on the stick are back as they were.",
+                    "code": rc,
+                }
+            )
             emit({"event": "done", "rc": rc, "ok": False})
             return
         emit({"event": "step", "n": 3, "total": 3, "msg": "Done"})

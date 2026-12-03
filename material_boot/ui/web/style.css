@@ -252,4 +252,8 @@ dialog::backdrop { background: color-mix(in srgb, #000 55%, transparent); backdr
 @media (min-width: 1181px) { .layout.ventoy { grid-template-columns: minmax(0, 1fr) minmax(420px, 760px); } }
 #vt-frame { position: relative; border-radius: var(--r-l); overflow: hidden; background: var(--c-surface-container-highest); aspect-ratio: 16 / 9; box-shadow: 0 10px 30px color-mix(in srgb, #000 26%, transparent); }
 #vt-frame img { width: 100%; height: 100%; display: block; object-fit: contain; }
+.layout.ventoy .view, .layout.ventoy .preview { min-width: 0; }
+.layout.ventoy .entry .names, .layout.ventoy p, .layout.ventoy .card-head h2 { min-width: 0; overflow-wrap: anywhere; } /* a long file name wraps; it must not widen the page */
+#vt-frame img:not([src]) { visibility: hidden; }
+#vt-frame[data-stale="1"] img { opacity: 0.55; }
 #vt-frame.loading::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, transparent, var(--c-primary), transparent); animation: sweep 1s linear infinite; }

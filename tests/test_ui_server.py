@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -907,6 +908,186 @@ class Server(unittest.TestCase):
     def test_ventoy_state_rejects_non_sticks(self):
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=/etc")[0], 400)
         self.assertEqual(self.req("GET", "/api/ventoy/state?path=relative")[0], 400)
+
+    def test_opening_a_stick_says_in_human_words_what_is_wrong(self):
+        d = self.stick()
+        bare = Path(tempfile.mkdtemp(dir=self.t))
+        locked = Path(tempfile.mkdtemp(dir=self.t))
+        os.chmod(locked, 0)
+        try:
+            for path, words in (
+                ("", "type the folder"),
+                ("relative/dir", "starting with /"),
+                (str(d / "nothing"), "there is no folder"),
+                (str(d / "ISO/Fedora-Workstation-44.iso"), "is a file"),
+                (str(bare), "does not look like a Ventoy stick"),
+                (str(locked / "stick"), "not allowed"),
+            ):
+                st, j, _ = self.req("GET", "/api/ventoy/state?path=" + urllib.parse.quote(path, safe=""))
+                self.assertEqual(
+                    st, 400, (path, j)
+                )  # not 500 "internal error": a folder you cannot look into used to end there
+                self.assertIn(words, j["error"], path)
+            # a stray slash or a space around the path is not a different stick; ~ is the home folder
+            for path in (f"{d}/", f"  {d}  "):
+                self.assertEqual(self.req("GET", "/api/ventoy/state?path=" + urllib.parse.quote(path, safe=""))[0], 200)
+        finally:
+            os.chmod(locked, 0o700)
+
+    def test_ventoy_state_warns_about_a_ventoy_json_the_tool_will_not_read(self):
+        d = self.stick()
+        self.assertEqual(self.req("GET", "/api/ventoy/state?path=" + str(d))[1]["warning"], "")
+        (d / "ventoy/ventoy.json").write_text(
+            '{"control": []}\n}\n'
+        )  # Ventoy accepts a stray brace, strict JSON does not
+        st, s, _ = self.req("GET", "/api/ventoy/state?path=" + str(d))
+        self.assertEqual(st, 200)
+        self.assertIn("not strictly valid JSON", s["warning"])
+        self.assertIn("Extra data", s["warning"])
+        (d / "ventoy/ventoy.json").write_text("{}")
+        self.assertEqual(self.req("GET", "/api/ventoy/state?path=" + str(d))[1]["warning"], "")
+
+    def test_ventoy_requests_with_odd_shapes_are_refused_not_crashed(self):
+        d = self.stick()
+        for body in ({"path": str(d), "draft": "x"}, {"path": str(d), "draft": ["x"]}, ["not", "an", "object"]):
+            for url in ("/api/ventoy/preview", "/api/ventoy/apply"):
+                st, j, _ = self.req("POST", url, body)
+                self.assertEqual(st, 400, (url, body, j))
+                self.assertNotEqual(j["error"], "internal error")
+        for scale in (None, "big"):
+            st, j, _ = self.req(
+                "POST", "/api/ventoy/preview", {"path": str(d), "draft": {"conf": {}, "overrides": {}}, "scale": scale}
+            )
+            self.assertEqual((st, j["error"]), (400, "the scale of the preview must be a number"))
+
+    def test_a_refused_upload_does_not_spoil_the_next_request_on_the_connection(self):
+        # the browser reuses one connection: a body that was never read used to be taken for the start of the next request ("Unsupported method ('xGET')")
+        d = self.stick()
+        for size in (1, 5000, 9 * 1024 * 1024):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+            h = {"X-MG-Token": self.app.token, "Content-Type": "application/octet-stream"}
+            c.request("POST", f"/api/ventoy/icon?path={d}&name=notes.txt", b"x" * size, h)
+            r = c.getresponse()
+            self.assertEqual(r.status, 400)
+            r.read()
+            c.request("GET", "/api/ping", headers={"X-MG-Token": self.app.token})
+            r = c.getresponse()
+            self.assertEqual((r.status, json.loads(r.read())), (200, {"ok": True}), size)
+            c.close()
+        big = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        big.request("POST", f"/api/ventoy/icon?path={d}&name=a.png", b"x" * (9 * 1024 * 1024), h)
+        r = big.getresponse()
+        self.assertEqual((r.status, "too large" in json.loads(r.read())["error"]), (400, True))
+
+    @needs_grub
+    def test_ventoy_icon_upload_checks_the_size_in_pixels_too(self):
+        from PIL import Image
+
+        d = self.stick()
+        buf = io.BytesIO()
+        Image.new("L", (9000, 9000), 7).save(buf, "PNG")  # a few KB on the wire, 81 million pixels to hold
+        self.assertLess(len(buf.getvalue()), 1024 * 1024)
+        st, j, _ = self.req("POST", f"/api/ventoy/icon?path={d}&name=big.png", buf.getvalue())
+        self.assertEqual((st, j["error"]), (400, "the picture is too large"))
+        self.assertFalse((d / "ventoy/material-grub-icons/big.png").exists())
+
+    @needs_grub
+    def test_a_ventoy_write_that_fails_says_why_and_puts_the_settings_back(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy tool")
+        d = self.stick()
+        (d / "ventoy/material-grub.conf").write_text("STYLE=list\nHINTS=on\n")
+        before = (d / "ventoy/material-grub.conf").read_text()
+        (d / "ventoy/ventoy.json").write_text("{ this is not json")
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            st, j, _ = self.req(
+                "POST",
+                "/api/ventoy/apply",
+                {"path": str(d), "draft": {"conf": {"STYLE": "full", "HINTS": "off"}, "overrides": {}}, "res": "basic"},
+            )
+            self.assertEqual(st, 200, j)
+            ev = self.events(j["job"])
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+        self.assertFalse(ev[-1]["ok"], ev[-3:])
+        err = next(e for e in ev if e["event"] == "error")
+        self.assertIn("ventoy/ventoy.json", err["msg"], "the tool's own reason, not a bare failure")
+        self.assertIn("JSONDecodeError", err["msg"])
+        self.assertEqual(
+            (d / "ventoy/material-grub.conf").read_text(), before, "the settings on the stick are as they were"
+        )
+        self.assertFalse((d / "ventoy/material-grub-overrides.json").exists())
+        self.assertEqual((d / "ventoy/ventoy.json").read_text(), "{ this is not json", "the user's file is untouched")
+
+    @needs_grub
+    def test_a_ventoy_write_keeps_the_users_own_keys_and_a_backup(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy tool")
+        d = self.stick()
+        mine = {
+            "control": [{"VTOY_DEFAULT_SEARCH_ROOT": "/ISO"}],
+            "persistence": [{"image": "/ISO/Fedora-Workstation-44.iso", "backend": "/persist/f.dat"}],
+            "injection": [{"image": "/ISO/Fedora-Workstation-44.iso", "archive": "/inj/f.tar.gz"}],
+            "menu_alias": [{"image": "/ISO/other.iso", "alias": "Mine"}],
+        }
+        (d / "ventoy/ventoy.json").write_text(json.dumps(mine))
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            st, j, _ = self.req(
+                "POST",
+                "/api/ventoy/apply",
+                {
+                    "path": str(d),
+                    "draft": {"conf": {"STYLE": "list", "MODE": "snapshot"}, "overrides": {}},
+                    "res": "basic",
+                },
+            )
+            self.assertEqual(st, 200, j)
+            ev = self.events(j["job"])
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+        self.assertTrue(ev[-1]["ok"], ev[-6:])
+        vj = json.loads((d / "ventoy/ventoy.json").read_text())
+        for k in ("control", "persistence", "injection"):
+            self.assertEqual(vj[k], mine[k], f"your own {k} survives the write")
+        self.assertIn({"image": "/ISO/other.iso", "alias": "Mine"}, vj["menu_alias"])
+        self.assertEqual(
+            json.loads((d / "ventoy/ventoy.json.material-grub.bak").read_text()), mine, "a backup of the original"
+        )
+        # and the stick it reads back shows the one size that is on it, "basic", for the page to select
+        self.assertEqual(self.req("GET", "/api/ventoy/state?path=" + str(d))[1]["installed"], ["basic"])
+
+    @needs_grub
+    def test_the_ventoy_preview_of_an_image_no_rule_knows_is_the_grey_disc_not_an_error(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy preview")
+        from PIL import Image
+
+        d = self.stick()
+        (d / "ISO/mystery-thing-7.iso").write_bytes(b"")
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            # dynamic mode draws rules by name only: a name no rule knows gets Ventoy's own class for the kind of file (it used to be "made no scene" -> 500)
+            st, png, r = self.req(
+                "POST",
+                "/api/ventoy/preview",
+                {
+                    "path": str(d),
+                    "file": "ISO/mystery-thing-7.iso",
+                    "res": "1920x1080",
+                    "scale": 0.3,
+                    "draft": {"conf": {"MODE": "dynamic", "STYLE": "full"}, "overrides": {}},
+                },
+                raw=True,
+            )
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+        self.assertEqual((st, r.getheader("Content-Type")), (200, "image/png"), png[:200])
+        self.assertEqual(Image.open(io.BytesIO(png)).size, (576, 324))
 
     @needs_grub
     def test_ventoy_state_icon_and_apply(self):

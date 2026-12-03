@@ -434,6 +434,36 @@ def main():
         vname.fill("Work laptop ISO")
         vname.press("Tab")
         shot(page, "13-ventoy-light")
+        # a path that cannot be opened says why in plain words and leaves the open stick alone; Enter opens a typed path
+        mount = page.get_by_label("Mount point of the stick")
+        mount.fill(str(stick / "nothing"))
+        mount.press("Enter")
+        expect(page.locator(".toast", has_text="there is no folder")).to_be_visible()
+        expect(page.get_by_role("heading", name="Look on the stick")).to_be_visible()
+        # a stick that has no style of its own is drawn as the full-screen picker (what the tool does), and the page says so
+        expect(page.get_by_role("button", name="Full screen", exact=True)).to_have_attribute("aria-pressed", "true")
+        # one colour: the swatches and a colour of your own
+        page.get_by_role("button", name="One colour", exact=True).click()
+        page.locator(".card:has(h2:text-is('Look on the stick')) input[aria-label='Colour as #RRGGBB']").fill("#12ab3c")
+        expect(page.get_by_text("unsaved changes", exact=True)).to_be_visible()
+        page.get_by_role("button", name="A colour per distro", exact=True).click()
+        # a preview that fails says so in the frame (not only in a toast that goes away) and is not asked for again until the draft changes
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if "/api/ventoy/preview" in r.url else None)
+        page.route(
+            "**/api/ventoy/preview",
+            lambda r: r.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "boom"})),
+        )
+        page.get_by_role("button", name="Snapshot", exact=True).click()
+        expect(page.locator("#vt-msg")).to_contain_text(
+            "could not be drawn: boom", timeout=90000
+        )  # a drawing already under way finishes first
+        n = len(asked)
+        page.locator(".entry", has_text="Fedora-Workstation-44.iso").click()  # a re-render that changes nothing
+        page.wait_for_timeout(800)
+        check(len(asked) == n, f"a failing preview was asked for again by a re-render ({len(asked) - n} requests)")
+        page.unroute("**/api/ventoy/preview")
+        page.get_by_role("button", name="Dynamic", exact=True).click()
         # a choice shows at once (it used to show on the next page update), and the screen size is a choice of the page, Automatic first
         page.get_by_role("button", name="Full screen", exact=True).click()
         expect(page.get_by_role("button", name="Full screen", exact=True)).to_have_attribute("aria-pressed", "true")
@@ -526,6 +556,11 @@ def main():
 
         # Chrome reports the finished streaming fetch of a job's event stream as aborted: not an error of the page
         errors = [e for e in errors if not ("/events" in e and "ERR_ABORTED" in e)]
+        # the two the Ventoy page above asked for: a path that is no stick (400) and a preview that was made to fail (500); Chrome logs each as one line
+        for expected in ("status of 400 (Bad Request)", "status of 500 (Internal Server Error)"):
+            hit = next((e for e in errors if expected in e), None)
+            check(hit is not None, f"the expected browser error '{expected}' is missing")
+            errors = [e for e in errors if e is not hit]
         check(not errors, "browser errors: " + "; ".join(errors[:5]))
         ctx.close()
 

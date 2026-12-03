@@ -16,6 +16,15 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+KIND_CLASS = {  # the class Ventoy gives an image by its kind when no menu_class rule matches (the tool draws one scene for each)
+    ".iso": "vtoyiso",
+    ".wim": "vtoywim",
+    ".img": "vtoyimg",
+    ".vhd": "vtoyvhd",
+    ".vhdx": "vtoyvhd",
+    ".vtoy": "vtoyvtoy",
+}
+
 
 def pill(theme, prefix, w, ih):
     """A pill assembled from the 9 slices of the pixmap style `prefix_*.png`, as GRUB does with item_pixmap_style: an item rectangle of w x ih grows by the edge
@@ -141,6 +150,12 @@ def render(
             scene = theme / "icons" / f"{cls}.png"
     except (OSError, ValueError):
         pass
+    if (
+        scene is None
+    ):  # no rule names this file (an image the catalogue does not know, in the dynamic mode): Ventoy shows the class of its kind, the grey disc
+        kind = KIND_CLASS.get(Path(rel).suffix.lower())
+        if kind and (theme / "icons" / f"{kind}.png").is_file():
+            scene = theme / "icons" / f"{kind}.png"
     if scene is None:
         raise RuntimeError("the Ventoy tool made no scene for this image")
     sw, sh = (int(v) for v in res.split("x"))
