@@ -199,6 +199,8 @@ def main():
             arg=old or "",
             timeout=90000,
         )
+        pg.wait_for_function("() => !document.getElementById('vt-frame').classList.contains('loading')", timeout=90000)
+        pg.wait_for_timeout(700)  # the frame's fade
 
     def pv_extrema(pg):
         """(darkest, brightest) grey level in the column where the rows of the list are drawn: dark text on light rows, or light text on dark rows."""
@@ -684,6 +686,22 @@ def main():
                     shot(v, f"16-ventoy-{ui_theme}-ui-{sch}-scheme-{kind}")
                     wide = v.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
                     check(not wide, f"the Ventoy page scrolls sideways ({ui_theme} interface, {kind}, {sch} scheme)")
+                    if (
+                        kind == "desktop"
+                    ):  # the colour grid in this scheme: the swatches are the accents the stick will show
+                        old = pv_src(v)
+                        v.get_by_role("button", name="One colour", exact=True).click()
+                        if os.environ.get("MATERIAL_GRUB_PKG"):
+                            pv_settled(v, old)
+                            v.wait_for_function(
+                                "() => !document.getElementById('vt-frame').classList.contains('loading')"
+                            )
+                        v.locator(".swatches").first.scroll_into_view_if_needed()
+                        shot(v, f"17-ventoy-swatches-{ui_theme}-ui-{sch}-scheme")
+                        old = pv_src(v)
+                        v.get_by_role("button", name="A colour per distro", exact=True).click()
+                        if os.environ.get("MATERIAL_GRUB_PKG"):
+                            pv_settled(v, old)
                 vctx.close()
 
         # --- dark interface

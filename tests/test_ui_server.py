@@ -1021,7 +1021,10 @@ class Server(unittest.TestCase):
         d = self.stick()
         (d / "ventoy/material-grub.conf").write_text("STYLE=list\nHINTS=on\n")
         before = (d / "ventoy/material-grub.conf").read_text()
-        (d / "ventoy/ventoy.json").write_text("{ this is not json")
+        (d / "ventoy/ventoy.json").write_text("{}")
+        (d / "ventoy/ventoy.json").chmod(
+            0
+        )  # the tool cannot read the file it must merge into: fatal (a damaged one is only a warning, see the next test)
         os.environ["MATERIAL_GRUB_PKG"] = pkg
         try:
             st, j, _ = self.req(
@@ -1033,15 +1036,44 @@ class Server(unittest.TestCase):
             ev = self.events(j["job"])
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
+            (d / "ventoy/ventoy.json").chmod(0o644)
         self.assertFalse(ev[-1]["ok"], ev[-3:])
         err = next(e for e in ev if e["event"] == "error")
         self.assertIn("ventoy/ventoy.json", err["msg"], "the tool's own reason, not a bare failure")
-        self.assertIn("JSONDecodeError", err["msg"])
+        self.assertIn("Permission denied", err["msg"])
         self.assertEqual(
             (d / "ventoy/material-grub.conf").read_text(), before, "the settings on the stick are as they were"
         )
         self.assertFalse((d / "ventoy/material-grub-overrides.json").exists())
-        self.assertEqual((d / "ventoy/ventoy.json").read_text(), "{ this is not json", "the user's file is untouched")
+        self.assertEqual((d / "ventoy/ventoy.json").read_text(), "{}", "the user's file is untouched")
+
+    @needs_grub
+    def test_a_damaged_ventoy_json_no_longer_fails_the_write_but_the_tool_says_so(self):
+        pkg = os.environ.get("MATERIAL_GRUB_PKG") or str(GRUB_MODS.parents[1] / "dist/material-grub")
+        if not (Path(pkg) / "res/1920x1080").is_dir():
+            self.skipTest("no built GRUB package for the Ventoy tool")
+        d = self.stick()
+        (d / "ventoy/ventoy.json").write_text("{ this is not json")
+        os.environ["MATERIAL_GRUB_PKG"] = pkg
+        try:
+            st, s, _ = self.req("GET", f"/api/ventoy/state?path={d}")
+            self.assertIn("not strictly valid JSON", s["warning"], "the page warns before the write")
+            st, j, _ = self.req(
+                "POST",
+                "/api/ventoy/apply",
+                {"path": str(d), "draft": {"conf": {"STYLE": "full"}, "overrides": {}}, "res": "basic"},
+            )
+            self.assertEqual(st, 200, j)
+            ev = self.events(j["job"])
+        finally:
+            os.environ.pop("MATERIAL_GRUB_PKG", None)
+        self.assertTrue(ev[-1]["ok"], ev[-3:])
+        said = " ".join(e.get("text", "") for e in ev if e["event"] == "log")
+        self.assertIn("is not valid JSON", said, "the tool's warning is in the job log the page shows")
+        self.assertTrue(
+            list((d / "ventoy").glob("ventoy.json.damaged-*")), "the damaged file is kept beside the new one"
+        )
+        self.assertIn("menu_class", json.loads((d / "ventoy/ventoy.json").read_text()))
 
     @needs_grub
     def test_a_ventoy_write_keeps_the_users_own_keys_and_a_backup(self):
