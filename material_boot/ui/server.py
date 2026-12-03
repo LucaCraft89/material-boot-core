@@ -9,6 +9,7 @@ Safety (a web page in your browser could try to talk to a local server, so the s
 """
 
 import base64
+import functools
 import hmac
 import http.server
 import json
@@ -442,11 +443,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 # -------------------------------------------------------------------- API
+@functools.lru_cache(maxsize=1)
+def seed_swatches():
+    """The seed colours with the accent (primary role) each one gets in the dark and in the light scheme, so a swatch can show what the screen will look like. Without the palette
+    library only the seeds are returned and the page draws the seed itself."""
+    from .. import seeds as mgseeds
+
+    out = []
+    for name, color in mgseeds.SEEDS:
+        sw = {"name": name, "color": color}
+        try:
+            from .. import palette as mgpalette
+
+            sw["dark"] = mgpalette.scheme(color, True)["primary"]
+            sw["light"] = mgpalette.scheme(color, False)["primary"]
+        except Exception:
+            pass
+        out.append(sw)
+    return out
+
+
 def api_state(h, q, g):
     h.app.sync_staging()
     st = mgstate.read_state(PKG)
     st["icons"] = sorted({*st["icons"], *(f.name for f in h.app.staging.iterdir() if f.is_file())})
     st["install_kind"] = install_kind()
+    st["seeds"] = seed_swatches()
     st["presets"] = [{"name": n, **info} for n, info in mgpresets.listing(cfg_dir() / "overrides.json")]
     return h.send(200, st)
 

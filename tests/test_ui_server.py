@@ -838,6 +838,20 @@ class Server(unittest.TestCase):
         finally:
             os.environ.pop("MATERIAL_GRUB_PKG", None)
 
+    def test_the_state_gives_every_seed_its_accent_in_both_schemes(self):
+        seeds = self.req("GET", "/api/state")[1]["seeds"]
+        self.assertEqual(len(seeds), 32)
+        for sw in seeds:
+            self.assertRegex(sw["color"], r"^#[0-9A-F]{6}$")
+            self.assertRegex(sw["dark"], r"^#[0-9A-Fa-f]{6}$")
+            self.assertRegex(sw["light"], r"^#[0-9A-Fa-f]{6}$")
+        lum = lambda h: sum(int(h[i : i + 2], 16) for i in (1, 3, 5))  # noqa: E731
+        self.assertGreater(
+            sum(lum(s["dark"]) for s in seeds),
+            sum(lum(s["light"]) for s in seeds),
+            "dark accents are pale, light ones deep",
+        )
+
     @needs_grub
     def test_the_ventoy_scheme_accepts_only_dark_or_light(self):
         d = self.stick()
@@ -878,6 +892,14 @@ class Server(unittest.TestCase):
 
             dark, light = shot("dark"), shot("light")
             self.assertNotEqual(dark.tobytes(), light.tobytes(), "the scheme of the draft is drawn")
+            from PIL import ImageStat
+
+            mean = lambda im: ImageStat.Stat(im.convert("L")).mean[0]  # noqa: E731
+            self.assertGreater(
+                mean(light),
+                mean(dark) + 40,
+                "the scene itself is drawn in the draft's scheme, whatever the package was built with",
+            )
             self.assertGreater(ink(dark)[1], 200, "dark: light text on the rows")
             self.assertLess(ink(light)[0], 80, "light: dark text on the rows")
             built = (Path(pkg) / "scheme.txt").read_text().strip()

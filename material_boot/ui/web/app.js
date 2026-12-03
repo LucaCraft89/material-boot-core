@@ -181,8 +181,9 @@ function toggle(label, checked, onChange, help, disabled) {
 function seg(options, value, onPick) {
   return h("div", { class: "seg", role: "group" }, ...options.map(([v, label]) => h("button", { type: "button", "aria-pressed": String(value === v), onClick: () => onPick(v) }, label)));
 }
-function swatchGrid(value, onPick, extra) {
-  return h("div", { class: "swatches" }, ...(extra || []), ...S.srv.seeds.map((s) => h("button", { class: "swatch", type: "button", style: { background: s.color }, title: `${s.name} ${s.color}`, "aria-label": s.name, "aria-pressed": String((value || "").toUpperCase() === s.color), onClick: () => onPick(s.color) })));
+// `scheme` ("dark" | "light", optional): each swatch is drawn in the accent that seed gets in that scheme (what the stick will show); the seed stays in the title and the label
+function swatchGrid(value, onPick, extra, scheme) {
+  return h("div", { class: "swatches" }, ...(extra || []), ...S.srv.seeds.map((s) => h("button", { class: "swatch", type: "button", style: { background: (scheme && s[scheme]) || s.color }, title: `${s.name} ${s.color}`, "aria-label": s.name, "aria-pressed": String((value || "").toUpperCase() === s.color), onClick: () => onPick(s.color) })));
 }
 function hexField(value, onInput, placeholder = "#2E7D32") {
   const i = h("input", { type: "text", value: value || "", placeholder, maxlength: 7, spellcheck: "false", "aria-label": "Colour as #RRGGBB" });
@@ -288,7 +289,7 @@ function vStyle(v) {
       ),
     ),
     ownLogoCard(c, set),
-    card("Colour scheme", h("p", { class: "muted" }, `This theme was built with the ${S.srv.scheme} scheme. The scheme is baked into the images at build time, so changing it means installing again (sudo ./install.sh --scheme light). The preview can show both.`), seg([["dark", "Preview dark"], ["light", "Preview light"]], S.pvDark ? "dark" : "light", (x) => { S.pvDark = x === "dark"; render(); })),
+    card("Colour scheme", h("p", { class: "muted" }, `The theme on this computer was built with the ${S.srv.scheme} scheme: it is baked into its images, so for the PC install changing it means installing again (sudo ./install.sh --scheme light). A Ventoy stick has its own scheme, chosen on the Ventoy page. The preview here can show both.`), seg([["dark", "Preview dark"], ["light", "Preview light"]], S.pvDark ? "dark" : "light", (x) => { S.pvDark = x === "dark"; render(); })),
   );
 }
 
@@ -498,7 +499,6 @@ async function vtLoad(path, ask) {
     const same = data.path === VT.path; // the same stick read again (after a write): its picture and the selected image stay
     VT.data = data;
     VT.path = data.path;
-    VT.data.conf.SCHEME = VT.data.built_scheme === "light" ? "light" : "dark"; // always the built one: the stick is drawn in it, whatever an older conf says
     VT.draft = { conf: clone(VT.data.conf), overrides: clone(VT.data.overrides) };
     VT.sel = same && data.files.some((x) => x.path === VT.sel) ? VT.sel : VT.data.files[0]?.path || null;
     const sizes = VT.data.installed || [];
@@ -537,14 +537,7 @@ function vVentoy(v) {
       h("div", { class: "grid cols2" },
         h("div", { class: "field" }, h("label", {}, "Style", hint("Ventoy has two layouts: 'list' (the distro's logo and name on the left, the ISO list on the right) and 'full' (a full-screen picker, one ISO at a time).")), seg([["list", "List"], ["full", "Full screen"]], vtStyle(c), (x) => set("STYLE", x))),
         h("div", { class: "field" }, h("label", {}, "Mode", hint("Dynamic works for any ISO you add later (rules match the file name). Snapshot draws one scene per file that is on the stick right now.")), seg([["dynamic", "Dynamic"], ["snapshot", "Snapshot"]], c.MODE, (x) => set("MODE", x))),
-        (() => { // the scenes are drawn in the scheme the package was built with: only that one can be put on the stick, the other is shown as unavailable and says why
-          const built = VT.data.built_scheme === "light" ? "light" : "dark", other = built === "dark" ? "light" : "dark", name = (x) => x[0].toUpperCase() + x.slice(1);
-          return h("div", { class: "field" }, h("label", {}, "Colour scheme", hint("Dark or light Ventoy screens. The pictures are drawn when the theme package is built, so a stick gets the scheme the package was built with.")),
-            h("div", { class: "seg", role: "group" },
-              h("button", { type: "button", "aria-pressed": "true" }, name(built)),
-              h("button", { type: "button", "aria-pressed": "false", "aria-disabled": "true", "aria-describedby": "vt-scheme-why", style: { opacity: "0.5", cursor: "not-allowed" } }, name(other))),
-            h("p", { class: "muted small", id: "vt-scheme-why" }, `This package was built with the ${built} scheme. Rebuild it with --scheme ${other} (see Style) to put that scheme on the stick.`));
-        })(),
+        h("div", { class: "field" }, h("label", {}, "Colour scheme", hint("Dark or light Ventoy screens, chosen per stick. It is saved on the stick with the other options (SCHEME in ventoy/material-grub.conf), the live preview follows it and the colours below are shown in it. A stick that has no choice yet uses the scheme this computer's theme package was built with.")), seg([["dark", "Dark"], ["light", "Light"]], c.SCHEME === "light" ? "light" : "dark", (x) => set("SCHEME", x))),
         toggle("Cookie shape", c.COOKIE === "on", (x) => { set("COOKIE", x ? "on" : "off"); render(); }, "The scalloped shape at the top right, with the Ventoy logo inside."),
         toggle("Ventoy logo", c.LOGO === "on" && c.COOKIE === "on", (x) => set("LOGO", x ? "on" : "off"), "The Ventoy logo inside the cookie.", c.COOKIE !== "on"),
         toggle("Key hints", c.HINTS === "on", (x) => set("HINTS", x ? "on" : "off"), "The pills at the bottom with Ventoy's keys (F1 Help, F2 Browse, ...)."),
@@ -560,7 +553,7 @@ function vVentoy(v) {
       h("hr"),
       h("div", { class: "field" }, h("label", {}, "Colours", hint("One colour for the whole stick, or every distro in its own brand colour.")),
         seg([["multi", "A colour per distro"], ["single", "One colour"]], d.overrides.seed.mode, (x) => { d.overrides.seed.mode = x; render(); }),
-        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }) : null,
+        d.overrides.seed.mode === "single" ? swatchGrid(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }, null, c.SCHEME === "light" ? "light" : "dark") : null,
         d.overrides.seed.mode === "single" ? h("div", { style: { marginTop: "14px" } }, field("Any other colour", "Type #RRGGBB or use the picker.", hexField(d.overrides.seed.color, (col) => { d.overrides.seed.color = col; render(); }))) : null),
     ),
     ownLogoCard(c, set, { thumb: (st) => api.ventoyLogoThumb(VT.path, st), upload: (f) => api.ventoyLogo(VT.path, f), when: "It is copied to the stick at once and used when you press Write to the stick." }),
@@ -639,7 +632,7 @@ function vtEditor(f) {
     h("div", { class: "card-head" }, h("h2", {}, "Customise: " + f.name), r.match ? h("button", { class: "btn text small", onClick: () => patch({ name: undefined, color: undefined, icon: undefined }) }, icon("reset"), "Reset") : null),
     h("div", { class: "field" }, h("label", {}, "Name", hint("Drawn in big letters on this image's screen. It is also written as a Ventoy alias for the list, but Ventoy 1.1.18 did not show it there when tested, so the list keeps the file name. Leave empty to keep the default.")), h("input", { type: "text", value: r.name || "", placeholder: f.name, maxlength: 60, onChange: (ev) => patch({ name: ev.target.value.trim() }) })),
     h("hr"),
-    h("div", { class: "field" }, h("label", {}, "Colour", hint("The screen shown for this image is made in this colour.")), swatchGrid(r.color, (c) => patch({ color: c }), [h("button", { class: "swatch", type: "button", style: { background: "repeating-conic-gradient(var(--c-surface-container-highest) 0 25%, var(--c-surface) 0 50%) 0 0/14px 14px" }, title: "Automatic", "aria-pressed": String(!r.color), onClick: () => patch({ color: undefined }) })]), hexField(r.color || "", (c) => patch({ color: c }))),
+    h("div", { class: "field" }, h("label", {}, "Colour", hint("The screen shown for this image is made in this colour.")), swatchGrid(r.color, (c) => patch({ color: c }), [h("button", { class: "swatch", type: "button", style: { background: "repeating-conic-gradient(var(--c-surface-container-highest) 0 25%, var(--c-surface) 0 50%) 0 0/14px 14px" }, title: "Automatic", "aria-pressed": String(!r.color), onClick: () => patch({ color: undefined }) })], VT.draft.conf.SCHEME === "light" ? "light" : "dark"), hexField(r.color || "", (c) => patch({ color: c }))),
     h("hr"),
     iconPicker(f, r, patch, src),
     h("p", { class: "muted small" }, "The rule applies to files whose name contains \"" + f.name + "\". Ventoy matches by a piece of the name, so the theme picks the shortest piece that no other file has."),
