@@ -25,7 +25,11 @@ sudo ./install.sh
 
 On a terminal it shows a screen: which parts, the look (with a preview), and each part's questions. On a machine that is set up already it first asks whether to **keep the current look and settings or edit them now**, and it only touches what changes. Without a terminal, or with `--yes`, it asks nothing (`./install.sh --help` lists every option). Needs Python 3.9 or newer, Pillow and `rsvg-convert` (or ImageMagick); the installer says what is missing before it touches anything. The rpm, deb and Arch package definitions are in `packaging/` and are built and tested in CI, but only the bundle is attached to a release.
 
-## New in 1.2.0
+## New in 1.3.0
+
+The editor's **Ventoy page chooses a stick's colour scheme, dark or light**, whichever scheme the package was built in (with material-grub 1.3.0), and draws its colour swatches in the colour they give in that scheme. The interface theme button now shows the theme you can switch to, and the Ventoy page got a full retest: clear messages instead of errors, a failed write puts your settings back, and the page fits a phone.
+
+## Earlier: 1.2.0
 
 A wavy loading ring or bar on the boot splash (the same in the editor and on the website), a logo of your own in the cookie, a Ventoy page in the editor that shows the real screen of the selected image before anything is written, and an installer that treats a different build of the same version as a change. **1.2.0 removes the `material-grub` command and the old editor**, see below and [the release notes](docs/releases/1.2.0.md).
 
